@@ -1,0 +1,865 @@
+---
+title: "Proyecto: Modelización de Datos Multidimensionales mediante Cópulas y Cópulas Vine"
+subtitle: "Parte A (Caso 1): Análisis fisicoquímico del conjunto de datos Red Wine Quality"
+author: "Michele Sciarra (Parte A) · Grupo con Marco Sotgiu (Parte B) y Luca Mutzette (Parte C)"
+date: today
+lang: es
+format:
+  html:
+    toc: true
+    toc-location: left
+    number-sections: true
+    code-fold: false
+    embed-resources: true
+    theme: cerulean
+    highlight-style: tango
+    df-print: kable
+    html-math-method: mathjax
+    fig-align: center
+  pdf:
+    toc: true
+    number-sections: true
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+# Introducción y paquetes necesarios
+
+El objetivo de este estudio es modelizar la distribución conjunta de cuatro variables fisicoquímicas continuas del conjunto de datos `winequality-red.csv` (procedente del repositorio UCI Machine Learning) separando dos ingredientes fundamentales, de acuerdo con el Teorema de Sklar:
+
+1.  El comportamiento individual de cada variable mediante sus **distribuciones marginales** $F_1, F_2, F_3, F_4$.
+2.  La estructura de dependencia que conecta a las variables mediante una **cópula** $C$, de modo que la distribución conjunta viene dada por:
+
+$$F(x_1, x_2, x_3, x_4) = C\bigl(F_1(x_1), F_2(x_2), F_3(x_3), F_4(x_4)\bigr).$$
+
+```{r}
+library(MASS)
+library(copula)
+library(VineCopula)
+library(fGarch)
+library(GeneralizedHyperbolic)
+```
+
+Cargamos al inicio de la sesión todos los paquetes requeridos en los Temas 1, 2 y 3 de la asignatura: `MASS` para la estimación por máxima verosimilitud de distribuciones clásicas, `copula` y `VineCopula` para la inferencia sobre cópulas bivariantes, multivariantes y estructuras Vine, y `fGarch` junto con `GeneralizedHyperbolic` para el ajuste de distribuciones marginales asimétricas y de colas pesadas.
+
+# Carga de datos, auditoría de calidad y exploración inicial
+
+```{r}
+datos <- read.csv("winequality-red.csv", sep = ";")
+
+alcohol <- datos$alcohol
+densidad <- datos$density
+acidez <- datos$fixed.acidity
+ph <- datos$pH
+
+datos.vino <- cbind(alcohol, densidad, acidez, ph)
+colnames(datos.vino) <- c("alcohol", "densidad", "acidez", "ph")
+head(datos.vino)
+```
+
+Importamos el archivo `winequality-red.csv` y extraemos las cuatro variables fisicoquímicas seleccionadas para el Caso 1: el grado alcohólico (`alcohol`), la densidad (`densidad`), la acidez fija (`acidez`) y el potencial de hidrógeno (`ph`). Reunimos las cuatro series en la matriz `datos.vino` mediante la función `cbind` y asignamos los nombres de columna en español.
+
+```{r}
+n.total <- nrow(datos)
+n.na <- sum(is.na(datos.vino))
+n.unicos.total <- nrow(unique(datos))
+n.duplicados.total <- n.total - n.unicos.total
+
+auditoria.variables <- data.frame(
+  Variable = colnames(datos.vino),
+  Observaciones = rep(n.total, 4),
+  Valores_Faltantes = c(sum(is.na(alcohol)), sum(is.na(densidad)), sum(is.na(acidez)), sum(is.na(ph))),
+  Valores_Distintos = c(length(unique(alcohol)), length(unique(densidad)), length(unique(acidez)), length(unique(ph))),
+  Proporcion_Empates = round(1 - c(length(unique(alcohol)), length(unique(densidad)), length(unique(acidez)), length(unique(ph))) / n.total, 4)
+)
+
+auditoria.variables
+```
+
+Realizamos la auditoría de calidad de los datos sobre la muestra original. El conjunto consta de `r n.total` observaciones y `r n.na` valores faltantes (`NA`). En la base de datos completa existen `r n.duplicados.total` filas repetidas (quedando `r n.unicos.total` registros únicos). En el análisis principal se conservan las `r n.total` observaciones porque corresponden a muestras de vino distintas que arrojaron lecturas idénticas debido a la resolución de los instrumentos de laboratorio, y su eliminación alteraría las frecuencias empíricas marginales; no obstante, en la Sección 6.3 evaluaremos formalmente la sensibilidad del modelo frente a la eliminación de duplicados. Asimismo, la tabla muestra el número exacto de valores distintos por variable (`r length(unique(alcohol))` en `alcohol`, `r length(unique(densidad))` en `densidad`, `r length(unique(acidez))` en `acidez` y `r length(unique(ph))` en `ph`), evidenciando una presencia importante de empates (*ties*) derivada del redondeo de medición.
+
+```{r}
+summary(datos.vino)
+```
+
+Obtenemos el resumen descriptivo de las cuatro variables en su escala original. Las variables presentan soportes y dispersiones muy diferentes: `alcohol` varía entre `r min(alcohol)` y `r max(alcohol)` (% vol.), `densidad` se concentra en un rango muy estrecho entre `r min(densidad)` y `r max(densidad)` ($\text{g/cm}^3$), `acidez` toma valores positivos entre `r min(acidez)` y `r max(acidez)` ($\text{g/dm}^3$) con cola derecha prolongada, y `ph` se sitúa entre `r min(ph)` y `r max(ph)`.
+
+```{r}
+pairs(datos.vino,
+      col = rgb(0, 0, 1, 0.25),
+      pch = 16,
+      main = "Diagramas de dispersión en la escala original")
+```
+
+Representamos los diagramas de dispersión por parejas (`pairs`) en la escala original. Se observan patrones de asociación claros: una tendencia creciente entre `densidad` y `acidez`, y tendencias decrecientes entre `acidez` y `ph` así como entre `alcohol` y `densidad`.
+
+# Medidas de concordancia y pseudo-observaciones
+
+## Correlación lineal frente a medidas de concordancia
+
+```{r}
+cor.pearson <- cor(datos.vino, method = "pearson")
+round(cor.pearson, 4)
+```
+
+Calculamos la matriz de correlación lineal de Pearson $\rho_P$. Como se estudió en el Tema 1, $\rho_P$ mide únicamente la asociación lineal en la escala original y depende tanto de la cópula como de las distribuciones marginales, por lo que no es invariante ante transformaciones estrictamente crecientes.
+
+```{r}
+tau.kendall <- cor(datos.vino, method = "kendall")
+round(tau.kendall, 4)
+```
+
+Calculamos la matriz de la $\tau$ de Kendall muestral, que cuantifica la diferencia entre la probabilidad de concordancia y discordancia entre pares de observaciones. Los tres pares con mayor dependencia por rangos son `acidez`–`ph` ($\widehat{\tau} =$ `r round(tau.kendall["acidez", "ph"], 3)`), `densidad`–`acidez` ($\widehat{\tau} =$ `r round(tau.kendall["densidad", "acidez"], 3)`) y `alcohol`–`densidad` ($\widehat{\tau} =$ `r round(tau.kendall["alcohol", "densidad"], 3)`).
+
+```{r}
+rho.spearman <- cor(datos.vino, method = "spearman")
+round(rho.spearman, 4)
+```
+
+Calculamos la matriz de la $\rho$ de Spearman muestral, equivalente a la correlación de Pearson aplicada sobre los rangos. Los resultados confirman la misma jerarquía de asociación observada con la $\tau$ de Kendall, alcanzando $\widehat{\rho}_S =$ `r round(rho.spearman["acidez", "ph"], 3)` para el par `acidez`–`ph`, $\widehat{\rho}_S =$ `r round(rho.spearman["densidad", "acidez"], 3)` para `densidad`–`acidez` y $\widehat{\rho}_S =$ `r round(rho.spearman["alcohol", "densidad"], 3)` para `alcohol`–`densidad`.
+
+```{r}
+limites.fgm <- data.frame(
+  Medida = c("Tau de Kendall", "Rho de Spearman"),
+  Min_Teorico_FGM = c(-2/9, -1/3),
+  Max_Teorico_FGM = c(2/9, 1/3),
+  Max_Abs_Observado = c(max(abs(tau.kendall[lower.tri(tau.kendall)])),
+                        max(abs(rho.spearman[lower.tri(rho.spearman)])))
+)
+
+limites.fgm
+```
+
+Aplicando el criterio del Tema 2 para descartar modelos mediante restricciones teóricas, comparamos la concordancia observada en los datos con los rangos admisibles de la familia Farlie-Gumbel-Morgenstern (FGM), cuyos límites son $\tau \in [-2/9, 2/9] \approx [-0.222, 0.222]$ y $\rho_S \in [-1/3, 1/3] \approx [-0.333, 0.333]$. Dado que la concordancia máxima observada en valor absoluto alcanza $\vert{}\widehat{\tau}\vert{} =$ `r round(max(abs(tau.kendall[lower.tri(tau.kendall)])), 3)` y $\vert{}\widehat{\rho}_S\vert{} =$ `r round(max(abs(rho.spearman[lower.tri(rho.spearman)])), 3)`, descartamos familias que solo admiten dependencia débil.
+
+## Transformación a la escala de la cópula: pseudo-observaciones
+
+```{r}
+n <- nrow(datos.vino)
+
+u1 <- rank(alcohol) / (n + 1)
+u2 <- rank(densidad) / (n + 1)
+u3 <- rank(acidez) / (n + 1)
+u4 <- rank(ph) / (n + 1)
+
+pseudo.obs <- cbind(u1, u2, u3, u4)
+colnames(pseudo.obs) <- c("alcohol", "densidad", "acidez", "ph")
+head(pseudo.obs)
+```
+
+Transformamos las cuatro variables a la escala uniforme $(0,1)$ construyendo las pseudo-observaciones mediante sus rangos divididos entre $n + 1$:
+
+$$\widehat{u}_{ji} = \frac{R_{ji}}{n + 1}, \qquad i = 1, \ldots, n, \quad j = 1, 2, 3, 4.$$
+
+Asignamos a las columnas de `pseudo.obs` los nombres de las cuatro variables para que las representaciones gráficas de los árboles Vine muestren directamente la identificación química de cada nodo. Como se señaló en la auditoría de datos, dado que existen empates derivados de la precisión instrumental (especialmente en `alcohol`, `acidez` y `ph`), la función `rank()` asigna por defecto rangos promedio (`ties.method = "average"`). Esta discretización local genera pequeñas agrupaciones verticales u horizontales de puntos en el cuadrado unidad y puede incrementar ligeramente la sensibilidad de los contrastes asintóticos de bondad de ajuste.
+
+```{r}
+pairs(pseudo.obs,
+      col = rgb(1, 0, 0, 0.25),
+      pch = 16,
+      main = "Diagramas de dispersión de las pseudo-observaciones")
+```
+
+Representamos los diagramas de dispersión de las pseudo-observaciones en $[0, 1]^4$. Al eliminar el efecto de las distribuciones marginales, se observa una concentración de puntos hacia las esquinas $(0,0)$ y $(1,1)$ en el par `densidad`–`acidez` (dependencia positiva en ambas colas) y hacia las esquinas $(0,1)$ y $(1,0)$ en los pares `acidez`–`ph` y `alcohol`–`densidad` (dependencia negativa).
+
+```{r}
+par(mfrow = c(1, 2))
+
+plot(densidad, acidez,
+     col = rgb(0, 0, 1, 0.3), pch = 16,
+     main = "Escala original",
+     xlab = "Densidad", ylab = "Acidez fija")
+
+plot(u2, u3,
+     col = rgb(1, 0, 0, 0.3), pch = 16,
+     main = "Escala de la cópula",
+     xlab = "u2 (Densidad)", ylab = "u3 (Acidez fija)")
+
+```
+
+Comparamos la nube de puntos original frente a las pseudo-observaciones para el par formado por la densidad y la acidez fija. Se observa cómo el paso a rangos corrige la asimetría marginal de la acidez fija y distribuye las observaciones en el cuadrado unidad manteniendo intacto el orden relativo de los pares.
+
+# Estudio bivariante preliminar e inferencia sobre cópulas
+
+Antes de estimar la estructura conjunta en dimensión $d = 4$, aplicamos los métodos del Tema 2 al par con mayor concordancia positiva (`densidad` y `acidez`) para ilustrar la estimación no paramétrica mediante la cópula empírica, la estimación por inversión de la $\tau$ de Kendall y la estimación por máxima pseudoverosimilitud.
+
+## Cópula empírica e inversión de la tau de Kendall
+
+```{r}
+u.par <- cbind(u2, u3)
+cop.empirica <- empCopula(u.par)
+
+tau.par <- cor(u2, u3, method = "kendall")
+theta.clayton.inv <- (2 * tau.par) / (1 - tau.par)
+theta.gumbel.inv <- 1 / (1 - tau.par)
+
+data.frame(
+  Tau_Muestral = tau.par,
+  Theta_Clayton_Inversion = theta.clayton.inv,
+  Theta_Gumbel_Inversion = theta.gumbel.inv
+)
+```
+
+Construimos la cópula empírica $\widehat{C}_n(u_2, u_3)$ mediante `empCopula` y estimamos por el método de inversión de la $\tau$ de Kendall ($\widehat{\tau} =$ `r round(tau.par, 4)`) los parámetros de la cópula de Clayton ($\widehat{\theta} = 2\widehat{\tau}/(1-\widehat{\tau}) =$ `r round(theta.clayton.inv, 4)`) y de la cópula de Gumbel ($\widehat{\theta} = 1/(1-\widehat{\tau}) =$ `r round(theta.gumbel.inv, 4)`).
+
+```{r}
+cop.clayton.teorica <- claytonCopula(param = theta.clayton.inv, dim = 2)
+cop.gumbel.teorica <- gumbelCopula(param = theta.gumbel.inv, dim = 2)
+
+par(mfrow = c(1, 2))
+
+contour(cop.clayton.teorica, pCopula,
+        main = "Clayton vs Empírica",
+        col = "blue", lwd = 2)
+contour(cop.empirica, pCopula,
+        col = "red", lty = 2, lwd = 2, add = TRUE)
+
+contour(cop.gumbel.teorica, pCopula,
+        main = "Gumbel vs Empírica",
+        col = "darkgreen", lwd = 2)
+contour(cop.empirica, pCopula,
+        col = "red", lty = 2, lwd = 2, add = TRUE)
+
+```
+
+Comparamos las curvas de nivel de la distribución acumulada de la cópula empírica (rojo discontinuo) con las curvas teóricas de Clayton y Gumbel obtenidas por inversión. Visualmente se aprecian discrepancias en las colas para la cópula de Clayton, cuya verosimilitud cuantificamos a continuación mediante máxima pseudoverosimilitud.
+
+## Estimación por máxima pseudoverosimilitud y selección por AIC y BIC
+
+```{r}
+ajuste.mpl.clayton <- fitCopula(claytonCopula(dim = 2), u.par, method = "mpl")
+ajuste.mpl.gumbel <- fitCopula(gumbelCopula(dim = 2), u.par, method = "mpl")
+ajuste.mpl.normal <- fitCopula(normalCopula(dim = 2), u.par, method = "mpl")
+ajuste.mpl.t <- fitCopula(tCopula(dim = 2), u.par, method = "mpl")
+
+tabla.mpl.bivariante <- data.frame(
+  Familia = c("Clayton", "Gumbel", "Gaussiana", "t de Student"),
+  Parametro_1 = c(coef(ajuste.mpl.clayton)[1], coef(ajuste.mpl.gumbel)[1], coef(ajuste.mpl.normal)[1], coef(ajuste.mpl.t)[1]),
+  Grados_Libertad = c(NA, NA, NA, coef(ajuste.mpl.t)[2]),
+  LogLik = c(as.numeric(logLik(ajuste.mpl.clayton)), as.numeric(logLik(ajuste.mpl.gumbel)), as.numeric(logLik(ajuste.mpl.normal)), as.numeric(logLik(ajuste.mpl.t))),
+  AIC = c(AIC(ajuste.mpl.clayton), AIC(ajuste.mpl.gumbel), AIC(ajuste.mpl.normal), AIC(ajuste.mpl.t)),
+  BIC = c(BIC(ajuste.mpl.clayton), BIC(ajuste.mpl.gumbel), BIC(ajuste.mpl.normal), BIC(ajuste.mpl.t))
+)
+
+tabla.mpl.bivariante[order(tabla.mpl.bivariante$BIC), ]
+```
+
+Ajustamos las cuatro familias mediante máxima pseudoverosimilitud (`method = "mpl"`) y comparamos sus log-verosimilitudes, AIC y BIC. Los resultados numéricos confirman de forma cuantitativa lo observado en las curvas de nivel: la cópula de Clayton es la que peor se ajusta al par `densidad`–`acidez` (AIC $=$ `r round(AIC(ajuste.mpl.clayton), 2)`), superada ampliamente por la cópula de Gumbel (AIC $=$ `r round(AIC(ajuste.mpl.gumbel), 2)`), la Gaussiana (AIC $=$ `r round(AIC(ajuste.mpl.normal), 2)`) y la $t$ de Student, que alcanza el mejor ajuste tanto en AIC (`r round(AIC(ajuste.mpl.t), 2)`) como en BIC (`r round(BIC(ajuste.mpl.t), 2)`), con $\widehat{\rho} =$ `r round(coef(ajuste.mpl.t)[1], 3)` y $\widehat{\nu} =$ `r round(coef(ajuste.mpl.t)[2], 2)` grados de libertad.
+
+```{r}
+seleccion.aic <- BiCopSelect(u2, u3, familyset = 1:10, selectioncrit = "AIC")
+seleccion.bic <- BiCopSelect(u2, u3, familyset = 1:10, selectioncrit = "BIC")
+
+resumen.bicop <- data.frame(
+  Criterio = c("AIC", "BIC"),
+  Codigo_Familia = c(seleccion.aic$family, seleccion.bic$family),
+  Nombre_Familia = c(BiCopName(seleccion.aic$family, short = FALSE),
+                     BiCopName(seleccion.bic$family, short = FALSE)),
+  Parametro_1 = round(c(seleccion.aic$par, seleccion.bic$par), 4),
+  Parametro_2 = round(c(seleccion.aic$par2, seleccion.bic$par2), 4),
+  AIC = round(c(seleccion.aic$AIC, seleccion.bic$AIC), 2),
+  BIC = round(c(seleccion.aic$BIC, seleccion.bic$BIC), 2)
+)
+
+resumen.bicop
+```
+
+Al ampliar la búsqueda a las diez familias candidatas de `VineCopula` (`1:10`) mediante `BiCopSelect`, el criterio AIC selecciona la familia **`r BiCopName(seleccion.aic$family, short = FALSE)`** (código `r seleccion.aic$family`, AIC $=$ `r round(seleccion.aic$AIC, 2)`) y el criterio BIC selecciona la familia **`r BiCopName(seleccion.bic$family, short = FALSE)`** (código `r seleccion.bic$family`, BIC $=$ `r round(seleccion.bic$BIC, 2)`). Ambos criterios coinciden en una familia de dos parámetros que captura dependencia simultánea en ambas colas. No obstante, las familias de dos parámetros (códigos `7`–`10`) no están implementadas en `RVineGofTest` y por ello no forman parte de `familias.vine`: en la cópula Vine la arista `densidad`–`acidez` se modelizará con la $t$ de Student, cuyo AIC bivariante (`r round(AIC(ajuste.mpl.t), 2)`) es algo peor que el de la familia seleccionada aquí (`r round(seleccion.aic$AIC, 2)`).
+
+# Extensiones multivariantes clásicas en dimensión $d = 4$
+
+Siguiendo el esquema del Tema 3, ajustamos primero las extensiones multivariantes directas de la cópula gaussiana y de la cópula $t$ de Student al vector completo de dimensión $d = 4$.
+
+```{r}
+cop.gauss.4d <- normalCopula(dim = 4, dispstr = "un")
+ajuste.gauss.4d <- fitCopula(cop.gauss.4d, pseudo.obs, method = "mpl")
+
+summary(ajuste.gauss.4d)
+```
+
+Estimamos una cópula gaussiana de dimensión $d = 4$ con matriz de correlación sin restricciones estructurales (`dispstr = "un"`, con $6$ parámetros libres fuera de la diagonal) mediante máxima pseudoverosimilitud.
+
+```{r}
+cop.t.4d <- tCopula(dim = 4, dispstr = "un")
+ajuste.t.4d <- fitCopula(cop.t.4d, pseudo.obs, method = "mpl")
+
+summary(ajuste.t.4d)
+```
+
+Estimamos igualmente una cópula $t$ de Student de dimensión $d = 4$ con matriz de dispersión no estructurada (`dispstr = "un"`), obteniendo las $6$ correlaciones de escala y un parámetro común de grados de libertad $\widehat{\nu} =$ `r round(coef(ajuste.t.4d)[7], 2)`.
+
+```{r}
+comparacion.clasica <- data.frame(
+  Modelo = c("Cópula Gaussiana (d=4)", "Cópula t de Student (d=4)"),
+  LogLik = c(as.numeric(logLik(ajuste.gauss.4d)), as.numeric(logLik(ajuste.t.4d))),
+  AIC = c(AIC(ajuste.gauss.4d), AIC(ajuste.t.4d)),
+  BIC = c(BIC(ajuste.gauss.4d), BIC(ajuste.t.4d))
+)
+
+comparacion.clasica
+```
+
+La comparación entre ambos modelos multivariantes clásicos muestra que la cópula $t$ de Student reduce tanto el AIC (de `r round(AIC(ajuste.gauss.4d), 2)` a `r round(AIC(ajuste.t.4d), 2)`) como el BIC (de `r round(BIC(ajuste.gauss.4d), 2)` a `r round(BIC(ajuste.t.4d), 2)`). No obstante, como se expone en el Tema 3, ambos modelos imponen la misma forma funcional a las seis parejas bivariantes y obligan, en el caso de la cópula $t$, a compartir un único parámetro $\nu$ de pesadez de colas para todas las dimensiones.
+
+# Modelización mediante Cópulas Vine
+
+Para dotar al modelo de mayor flexibilidad modular, descomponemos la dependencia en dimensión $d = 4$ mediante **cópulas Vine**, formadas por $d - 1 = 3$ árboles ($T_1, T_2, T_3$) y $\binom{4}{2} = 6$ cópulas bivariantes (incondicionales en $T_1$ y condicionales en $T_2$ y $T_3$).
+
+## Selección de la estructura R-Vine mediante el algoritmo de Dißmann
+
+```{r}
+familias.vine <- c(1:6, 13, 14, 16, 23, 24, 26, 33, 34, 36)
+
+ajuste.rvine <- RVineStructureSelect(pseudo.obs,
+                                     familyset = familias.vine,
+                                     type = "RVine",
+                                     selectioncrit = "AIC",
+                                     indeptest = TRUE)
+
+summary(ajuste.rvine)
+```
+
+Ejecutamos el algoritmo secuencial de Dißmann mediante `RVineStructureSelect` maximizando árbol por árbol la suma de las $\vert{}\widehat{\tau}\vert{}$ de Kendall. El conjunto de familias candidatas `familias.vine` incluye las familias elípticas y arquimedianas básicas (`1:6`) junto con sus rotaciones de $90^\circ$, $180^\circ$ y $270^\circ$ (`13, 14, 16, 23, 24, 26, 33, 34, 36`) para permitir modelizar dependencias de cola tanto en pares con asociación positiva como negativa, garantizando además la compatibilidad con los contrastes de bondad de ajuste de `VineCopula`.
+
+El resumen muestra la estructura seleccionada en los tres niveles:
+
+- **Árbol** $T_1$ (incondicional): selecciona las tres aristas de mayor concordancia absoluta: `acidez`–`ph` (`4,3`, familia $t$ de Student con $\widehat{\rho} = -0.72$ y $\widehat{\nu} = 9.37$), `acidez`–`densidad` (`3,2`, familia $t$ de Student con $\widehat{\rho} = 0.66$, $\widehat{\nu} = 6.29$ y dependencia de cola simétrica $\lambda_U = \lambda_L = 0.26$) y `densidad`–`alcohol` (`2,1`, familia Joe rotada $90^\circ$, `J90`, con parámetro $-1.89$), configurando la cadena lineal `alcohol` ($1$) — `densidad` ($2$) — `acidez` ($3$) — `ph` ($4$).
+- **Árbol** $T_2$ (condicionado a una variable): conecta `densidad` con `ph` dado `acidez` (`4,2;3`, familia Gumbel `G` con dependencia en la cola superior $\lambda_U = 0.27$), y `alcohol` con `acidez` dado `densidad` (`3,1;2`, familia Survival Clayton `SC` con dependencia en la cola superior $\lambda_U = 0.22$).
+- **Árbol** $T_3$ (condicionado a dos variables): modela la asociación residual entre `alcohol` y `ph` condicionada conjuntamente a `densidad` y `acidez` (`4,1;3,2`, familia Frank `F` con parámetro $2.78$ y $\tau = 0.29$, simétrica y sin dependencia de cola).
+
+```{r}
+plot(ajuste.rvine, tree = 1, type = 1, edge.labels = "family-tau")
+plot(ajuste.rvine, tree = 2, type = 1, edge.labels = "family-tau")
+plot(ajuste.rvine, tree = 3, type = 1, edge.labels = "family-tau")
+```
+
+Representamos gráficamente los tres árboles de la estructura seleccionada con los nombres de las variables en los nodos y la familia junto a la $\tau$ teórica en cada arista. En dimensión $d = 4$, dado que el primer árbol $T_1$ forma una cadena sin ramificaciones en estrella, la R-Vine seleccionada coincide exactamente con una estructura **D-Vine**.
+
+## Comparación con una estructura C-Vine y con los modelos clásicos
+
+```{r}
+ajuste.cvine <- RVineStructureSelect(pseudo.obs,
+                                     familyset = familias.vine,
+                                     type = "CVine",
+                                     selectioncrit = "AIC",
+                                     indeptest = TRUE)
+
+summary(ajuste.cvine)
+```
+
+Estimamos a efectos comparativos una estructura **C-Vine** (`type = "CVine"`), que obliga a disponer en cada nivel de un nodo central conectado en estrella con todos los demás. El algoritmo elige a `acidez` (variable $3$) como nodo raíz en $T_1$ (aristas `3,4`, `2,3` y `1,3`) y a `densidad` (variable $2$) como nodo raíz en $T_2$.
+
+```{r}
+plot(ajuste.cvine, tree = 1, type = 1, edge.labels = "family-tau")
+plot(ajuste.cvine, tree = 2, type = 1, edge.labels = "family-tau")
+plot(ajuste.cvine, tree = 3, type = 1, edge.labels = "family-tau")
+```
+
+Visualizamos los tres árboles de la C-Vine ajustada, donde se aprecia la configuración en estrella del primer árbol centrada en el nodo `acidez`.
+
+```{r}
+tabla.modelos.copula <- data.frame(
+  Modelo = c("Cópula Gaussiana 4D",
+             "Cópula t de Student 4D",
+             "Cópula C-Vine (Estrella)",
+             "Cópula R-Vine / D-Vine (Dißmann)"),
+  LogLik = round(c(as.numeric(logLik(ajuste.gauss.4d)),
+                   as.numeric(logLik(ajuste.t.4d)),
+                   ajuste.cvine$logLik,
+                   ajuste.rvine$logLik), 2),
+  AIC = round(c(AIC(ajuste.gauss.4d),
+                AIC(ajuste.t.4d),
+                ajuste.cvine$AIC,
+                ajuste.rvine$AIC), 2),
+  BIC = round(c(BIC(ajuste.gauss.4d),
+                BIC(ajuste.t.4d),
+                ajuste.cvine$BIC,
+                ajuste.rvine$BIC), 2)
+)
+
+tabla.modelos.copula[order(tabla.modelos.copula$BIC), ]
+```
+
+La tabla comparativa ordenada por BIC muestra que las dos estructuras Vine superan ampliamente tanto a la cópula gaussiana 4D como a la cópula $t$ de Student 4D. Entre las estructuras Vine, la **R-Vine / D-Vine** seleccionada por el algoritmo de Dißmann obtiene mayor log-verosimilitud (`r round(ajuste.rvine$logLik, 2)` frente a `r round(ajuste.cvine$logLik, 2)`), menor AIC (`r round(ajuste.rvine$AIC, 2)` frente a `r round(ajuste.cvine$AIC, 2)`) y menor BIC (`r round(ajuste.rvine$BIC, 2)` frente a `r round(ajuste.cvine$BIC, 2)`), dado que aprovecha en $T_1$ la fuerte relación entre `alcohol` y `densidad` ($\widehat{\tau} =$ `r round(tau.kendall["alcohol", "densidad"], 3)`) en lugar de conectar en $T_1$ `alcohol` con `acidez` ($\widehat{\tau} =$ `r round(tau.kendall["alcohol", "acidez"], 3)`).
+
+## Validación y análisis de sensibilidad frente a duplicados
+
+```{r}
+set.seed(123)
+m.sub <- 500
+sub.indices <- sample(1:n, m.sub)
+
+u.sub <- cbind(
+  rank(alcohol[sub.indices]) / (m.sub + 1),
+  rank(densidad[sub.indices]) / (m.sub + 1),
+  rank(acidez[sub.indices]) / (m.sub + 1),
+  rank(ph[sub.indices]) / (m.sub + 1)
+)
+colnames(u.sub) <- c("alcohol", "densidad", "acidez", "ph")
+
+gof.rvine <- RVineGofTest(u.sub,
+                          ajuste.rvine,
+                          method = "ECP",
+                          statistic = "CvM",
+                          B = 200)
+
+gof.rvine
+```
+
+Realizamos el contraste de bondad de ajuste basado en el proceso empírico de la cópula con el estadístico de Cramér-von Mises (`method = "ECP"`, `statistic = "CvM"`) y $B = 200$ réplicas de bootstrap paramétrico sobre una submuestra aleatoria de $m = 500$ observaciones cuyos rangos han sido recalculados en $\{1/(m+1), \ldots, m/(m+1)\}$ para garantizar marginales uniformes exactas. Se obtiene un estadístico $\text{CvM} =$ `r round(gof.rvine$CvM, 4)` con un valor $p =$ `r round(gof.rvine$p.value, 4)`. Siguiendo la interpretación rigurosa del Tema 2, un valor $p$ superior al nivel de significación $\alpha = 0.05$ no demuestra que el modelo propuesto sea el verdadero generador de los datos, pero indica que la discrepancia observada es compatible con la variabilidad muestral esperada bajo $H_0$ y no aporta evidencia estadística para rechazar la especificación R-Vine.
+
+```{r}
+datos.dedup <- datos.vino[!duplicated(datos), ]
+n.dedup <- nrow(datos.dedup)
+
+pseudo.dedup <- cbind(
+  rank(datos.dedup[, 1]) / (n.dedup + 1),
+  rank(datos.dedup[, 2]) / (n.dedup + 1),
+  rank(datos.dedup[, 3]) / (n.dedup + 1),
+  rank(datos.dedup[, 4]) / (n.dedup + 1)
+)
+colnames(pseudo.dedup) <- c("alcohol", "densidad", "acidez", "ph")
+
+ajuste.rvine.dedup <- RVineStructureSelect(pseudo.dedup,
+                                           familyset = familias.vine,
+                                           type = "RVine",
+                                           selectioncrit = "AIC",
+                                           indeptest = TRUE)
+
+comparacion.sensibilidad <- data.frame(
+  Arista = c("Árbol T1 - Arista 1", "Árbol T1 - Arista 2", "Árbol T1 - Arista 3",
+             "Árbol T2 - Arista 1", "Árbol T2 - Arista 2", "Árbol T3 - Arista 1"),
+  Familia_Completo = c(BiCopName(ajuste.rvine$family[4, 1], short = TRUE),
+                       BiCopName(ajuste.rvine$family[4, 2], short = TRUE),
+                       BiCopName(ajuste.rvine$family[4, 3], short = TRUE),
+                       BiCopName(ajuste.rvine$family[3, 1], short = TRUE),
+                       BiCopName(ajuste.rvine$family[3, 2], short = TRUE),
+                       BiCopName(ajuste.rvine$family[2, 1], short = TRUE)),
+  Familia_SinDuplicados = c(BiCopName(ajuste.rvine.dedup$family[4, 1], short = TRUE),
+                            BiCopName(ajuste.rvine.dedup$family[4, 2], short = TRUE),
+                            BiCopName(ajuste.rvine.dedup$family[4, 3], short = TRUE),
+                            BiCopName(ajuste.rvine.dedup$family[3, 1], short = TRUE),
+                            BiCopName(ajuste.rvine.dedup$family[3, 2], short = TRUE),
+                            BiCopName(ajuste.rvine.dedup$family[2, 1], short = TRUE)),
+  Tau_Completo = round(c(ajuste.rvine$tau[4, 1], ajuste.rvine$tau[4, 2], ajuste.rvine$tau[4, 3],
+                         ajuste.rvine$tau[3, 1], ajuste.rvine$tau[3, 2], ajuste.rvine$tau[2, 1]), 3),
+  Tau_SinDuplicados = round(c(ajuste.rvine.dedup$tau[4, 1], ajuste.rvine.dedup$tau[4, 2], ajuste.rvine.dedup$tau[4, 3],
+                              ajuste.rvine.dedup$tau[3, 1], ajuste.rvine.dedup$tau[3, 2], ajuste.rvine.dedup$tau[2, 1]), 3)
+)
+
+identical(ajuste.rvine$Matrix, ajuste.rvine.dedup$Matrix)
+comparacion.sensibilidad
+```
+
+Llevamos a cabo el análisis de sensibilidad sobre la submuestra libre de filas duplicadas ($n =$ `r n.dedup`). La comprobación `identical(ajuste.rvine$Matrix, ajuste.rvine.dedup$Matrix)` devuelve `` `r identical(ajuste.rvine$Matrix, ajuste.rvine.dedup$Matrix)` ``, de modo que la topología de los tres árboles ($T_1, T_2, T_3$) `r ifelse(identical(ajuste.rvine$Matrix, ajuste.rvine.dedup$Matrix), "permanece exactamente igual", "cambia")`. En la tabla arista por arista, las familias seleccionadas coinciden en `r sum(comparacion.sensibilidad$Familia_Completo == comparacion.sensibilidad$Familia_SinDuplicados)` de las $6$ aristas y las $\tau$ teóricas estimadas difieren como máximo en `r round(max(abs(comparacion.sensibilidad$Tau_Completo - comparacion.sensibilidad$Tau_SinDuplicados)), 3)`. `r ifelse(sum(comparacion.sensibilidad$Familia_Completo == comparacion.sensibilidad$Familia_SinDuplicados) == 6, "No se observa ningún cambio de familia.", "Las aristas en las que cambia la familia deben interpretarse como equivalencias aproximadas, ya que la selección por AIC entre familias de dependencia moderada es sensible a pequeñas variaciones muestrales.")` En conjunto, la estructura de dependencia es robusta frente a la presencia de duplicados.
+
+# Modelización de las distribuciones marginales
+
+Una vez fijada la estructura de dependencia, ajustamos por **máxima verosimilitud** las distribuciones marginales candidatas para cada una de las cuatro variables fisicoquímicas. Para las variables positivas y asimétricas (`alcohol` y `acidez`) comparamos cinco modelos: Normal ($k = 2$), Gamma estimada por máxima verosimilitud mediante `fitdistr` ($k = 2$), Lognormal ($k = 2$), $t$ de Student estandarizada de `fGarch` ($k = 3$) y la **distribución Hiperbólica** con $\lambda = 1$ de `GeneralizedHyperbolic` ($k = 4$). Para las variables simétricas y leptocúrticas (`densidad` y `ph`) comparamos los modelos Normal ($k = 2$), $t$ de Student estandarizada ($k = 3$) e Hiperbólica con $\lambda = 1$ ($k = 4$). Como criterio de selección adoptamos el **BIC** para las cuatro variables, por penalizar con mayor intensidad la complejidad con $n = 1599$ observaciones. El contraste de Kolmogorov-Smirnov, aplicado tras perturbar los datos con `jitter` de amplitud igual a la mitad de la resolución de medición de cada variable, se emplea como diagnóstico complementario.
+
+## Marginal 1: Grado alcohólico (`alcohol`)
+
+```{r}
+media.alc <- mean(alcohol)
+sd.alc <- sd(alcohol)
+
+ajuste.gamma.alc <- fitdistr(alcohol, "gamma")
+forma.gamma.alc <- ajuste.gamma.alc$estimate["shape"]
+tasa.gamma.alc <- ajuste.gamma.alc$estimate["rate"]
+
+meanlog.alc <- mean(log(alcohol))
+sdlog.alc <- sd(log(alcohol))
+
+ajuste.std.alc <- stdFit(alcohol)
+par.std.alc <- ajuste.std.alc$par
+
+ajuste.hyp.alc <- hyperbFit(alcohol)
+par.hyp.alc <- ajuste.hyp.alc$param
+
+x.alc <- seq(min(alcohol), max(alcohol), length.out = 500)
+
+dens.norm.alc <- dnorm(x.alc, mean = media.alc, sd = sd.alc)
+dens.gamma.alc <- dgamma(x.alc, shape = forma.gamma.alc, rate = tasa.gamma.alc)
+dens.lnorm.alc <- dlnorm(x.alc, meanlog = meanlog.alc, sdlog = sdlog.alc)
+dens.std.alc <- dstd(x.alc, mean = par.std.alc[1], sd = par.std.alc[2], nu = par.std.alc[3])
+dens.hyp.alc <- dhyperb(x.alc, param = par.hyp.alc)
+
+hist(alcohol, breaks = 50, freq = FALSE,
+     col = "lightgray", border = "white",
+     main = "Ajuste de densidades marginales: Alcohol",
+     xlab = "Alcohol (% vol.)", ylab = "Densidad")
+
+matlines(x.alc,
+         cbind(dens.norm.alc, dens.gamma.alc, dens.lnorm.alc, dens.std.alc, dens.hyp.alc),
+         type = "l", lwd = 2, lty = c(2, 1, 1, 1, 1),
+         col = c("black", "darkorange", "steelblue", "darkgreen", "firebrick"))
+
+legend("topright",
+       legend = c("Normal", "Gamma (MV)", "Lognormal", "t estandarizada", "Hiperbólica (lambda=1)"),
+       col = c("black", "darkorange", "steelblue", "darkgreen", "firebrick"),
+       lty = c(2, 1, 1, 1, 1), lwd = 2, bty = "n")
+```
+
+Estimamos por máxima verosimilitud los cinco modelos candidatos para `alcohol` y superponemos sus curvas de densidad sobre el histograma de $50$ clases. Se observa que la distribución Hiperbólica ($\lambda = 1$) y la distribución Lognormal capturan de forma mucho más fiel la asimetría positiva y el apuntamiento entre $9.5$ y $10$ % vol. que las alternativas simétricas.
+
+```{r}
+ll.norm.alc <- sum(dnorm(alcohol, mean = media.alc, sd = sd.alc, log = TRUE))
+ll.gamma.alc <- as.numeric(logLik(ajuste.gamma.alc))
+ll.lnorm.alc <- sum(dlnorm(alcohol, meanlog = meanlog.alc, sdlog = sdlog.alc, log = TRUE))
+ll.std.alc <- sum(log(dstd(alcohol, mean = par.std.alc[1], sd = par.std.alc[2], nu = par.std.alc[3])))
+ll.hyp.alc <- ajuste.hyp.alc$maxLik
+
+k.5 <- c(2, 2, 2, 3, 4)
+ll.alc <- c(ll.norm.alc, ll.gamma.alc, ll.lnorm.alc, ll.std.alc, ll.hyp.alc)
+
+tabla.alc <- data.frame(
+  Modelo = c("Normal", "Gamma", "Lognormal", "t estandarizada", "Hiperbólica (lambda=1)"),
+  k = k.5,
+  LogLik = round(ll.alc, 2),
+  AIC = round(-2 * ll.alc + 2 * k.5, 2),
+  BIC = round(-2 * ll.alc + k.5 * log(n), 2)
+)
+
+tabla.alc[order(tabla.alc$BIC), ]
+```
+
+Ordenamos los modelos candidatos de `alcohol` según el criterio BIC. El modelo seleccionado tanto por AIC (`r min(tabla.alc$AIC)`) como por BIC (`r min(tabla.alc$BIC)`) es **`r tabla.alc$Modelo[which.min(tabla.alc$BIC)]`**, seguido por la distribución Lognormal.
+
+```{r}
+set.seed(123)
+ks.alc <- ks.test(jitter(alcohol, amount = 0.05), "phyperb", param = par.hyp.alc)
+ks.alc
+```
+
+Evaluamos el ajuste de la distribución Hiperbólica ($\lambda = 1$) mediante el test de Kolmogorov-Smirnov, fijando previamente la semilla (`set.seed(123)`) y perturbando los datos con `jitter` de amplitud $0.05$, es decir, la mitad de la resolución de medición ($0.1$), para deshacer los empates de redondeo. Se obtiene $D_n =$ `r round(ks.alc$statistic, 4)` y un valor $p =$ `r paste(signif(ks.alc$p.value, 3))`, de modo que `r ifelse(ks.alc$p.value > 0.05, "no se rechaza", "se rechaza")` la hipótesis nula al nivel $\alpha = 0.05$. Al estimarse los parámetros con la propia muestra, los valores $p$ son solo aproximados. `r ifelse(ks.alc$p.value > 0.05, "", "Como el jitter ya reproduce la resolución de medición, el rechazo no puede atribuirse únicamente al redondeo y apunta a un desajuste real de la Hiperbólica en alguna zona de la distribución de alcohol; no obstante, mantenemos esta familia por ser la mejor de las cinco candidatas según el BIC, y lo recogemos como limitación.")`
+
+## Marginal 2: Densidad (`densidad`)
+
+```{r}
+media.den <- mean(densidad)
+sd.den <- sd(densidad)
+
+ajuste.std.den <- stdFit(densidad)
+par.std.den <- ajuste.std.den$par
+
+ajuste.hyp.den <- hyperbFit(densidad)
+par.hyp.den <- ajuste.hyp.den$param
+
+x.den <- seq(min(densidad), max(densidad), length.out = 500)
+dens.norm.den <- dnorm(x.den, mean = media.den, sd = sd.den)
+dens.std.den <- dstd(x.den, mean = par.std.den[1], sd = par.std.den[2], nu = par.std.den[3])
+dens.hyp.den <- dhyperb(x.den, param = par.hyp.den)
+
+hist(densidad, breaks = 50, freq = FALSE,
+     col = "lightgray", border = "white",
+     main = "Ajuste de densidades marginales: Densidad",
+     xlab = "Densidad (g/cm3)", ylab = "Densidad")
+
+matlines(x.den,
+         cbind(dens.norm.den, dens.std.den, dens.hyp.den),
+         type = "l", lwd = 2, lty = c(2, 1, 1),
+         col = c("black", "steelblue", "firebrick"))
+
+legend("topright",
+       legend = c("Normal", "t estandarizada", "Hiperbólica (lambda=1)"),
+       col = c("black", "steelblue", "firebrick"),
+       lty = c(2, 1, 1), lwd = 2, bty = "n")
+```
+
+Ajustamos para `densidad` las distribuciones Normal, $t$ de Student estandarizada e Hiperbólica ($\lambda = 1$). El gráfico muestra que la campana normal subestima ligeramente la concentración central en torno a $0.9967\text{ g/cm}^3$, mientras que la $t$ estandarizada y la Hiperbólica recogen adecuadamente la leptocurtosis.
+
+```{r}
+ll.norm.den <- sum(dnorm(densidad, mean = media.den, sd = sd.den, log = TRUE))
+ll.std.den <- sum(log(dstd(densidad, mean = par.std.den[1], sd = par.std.den[2], nu = par.std.den[3])))
+ll.hyp.den <- ajuste.hyp.den$maxLik
+
+k.3 <- c(2, 3, 4)
+ll.den <- c(ll.norm.den, ll.std.den, ll.hyp.den)
+
+tabla.den <- data.frame(
+  Modelo = c("Normal", "t estandarizada", "Hiperbólica (lambda=1)"),
+  k = k.3,
+  LogLik = round(ll.den, 2),
+  AIC = round(-2 * ll.den + 2 * k.3, 2),
+  BIC = round(-2 * ll.den + k.3 * log(n), 2)
+)
+
+tabla.den[order(tabla.den$BIC), ]
+```
+
+En la tabla de selección de `densidad`, el criterio AIC selecciona **`r tabla.den$Modelo[which.min(tabla.den$AIC)]`** (AIC $=$ `r paste(round(min(tabla.den$AIC), 2))`) y el criterio BIC selecciona **`r tabla.den$Modelo[which.min(tabla.den$BIC)]`** (BIC $=$ `r paste(round(min(tabla.den$BIC), 2))`). Con el criterio común (BIC) elegimos la $t$ de Student estandarizada; la ventaja de la Hiperbólica en AIC es de solo `r round(tabla.den$AIC[tabla.den$Modelo == "t estandarizada"] - min(tabla.den$AIC), 2)` puntos y no compensa sus dos parámetros adicionales.
+
+```{r}
+set.seed(123)
+ks.den <- ks.test(jitter(densidad, amount = 0.00005), "pstd",
+                  mean = par.std.den[1], sd = par.std.den[2], nu = par.std.den[3])
+ks.den
+```
+
+El contraste de Kolmogorov-Smirnov sobre la $t$ de Student estandarizada para `densidad` (con `jitter` de amplitud $0.00005$) arroja $D_n =$ `r round(ks.den$statistic, 4)` y un valor $p =$ `r paste(signif(ks.den$p.value, 3))`, por lo que `r ifelse(ks.den$p.value > 0.05, "no se rechaza", "se rechaza")` la hipótesis nula al nivel $\alpha = 0.05$.
+
+## Marginal 3: Acidez fija (`acidez`)
+
+```{r}
+media.aci <- mean(acidez)
+sd.aci <- sd(acidez)
+
+ajuste.gamma.aci <- fitdistr(acidez, "gamma")
+forma.gamma.aci <- ajuste.gamma.aci$estimate["shape"]
+tasa.gamma.aci <- ajuste.gamma.aci$estimate["rate"]
+
+meanlog.aci <- mean(log(acidez))
+sdlog.aci <- sd(log(acidez))
+
+ajuste.std.aci <- stdFit(acidez)
+par.std.aci <- ajuste.std.aci$par
+
+ajuste.hyp.aci <- hyperbFit(acidez)
+par.hyp.aci <- ajuste.hyp.aci$param
+
+x.aci <- seq(min(acidez), max(acidez), length.out = 500)
+
+dens.norm.aci <- dnorm(x.aci, mean = media.aci, sd = sd.aci)
+dens.gamma.aci <- dgamma(x.aci, shape = forma.gamma.aci, rate = tasa.gamma.aci)
+dens.lnorm.aci <- dlnorm(x.aci, meanlog = meanlog.aci, sdlog = sdlog.aci)
+dens.std.aci <- dstd(x.aci, mean = par.std.aci[1], sd = par.std.aci[2], nu = par.std.aci[3])
+dens.hyp.aci <- dhyperb(x.aci, param = par.hyp.aci)
+
+hist(acidez, breaks = 50, freq = FALSE,
+     col = "lightgray", border = "white",
+     main = "Ajuste de densidades marginales: Acidez fija",
+     xlab = "Acidez fija (g/dm3)", ylab = "Densidad")
+
+matlines(x.aci,
+         cbind(dens.norm.aci, dens.gamma.aci, dens.lnorm.aci, dens.std.aci, dens.hyp.aci),
+         type = "l", lwd = 2, lty = c(2, 1, 1, 1, 1),
+         col = c("black", "darkorange", "steelblue", "darkgreen", "firebrick"))
+
+legend("topright",
+       legend = c("Normal", "Gamma (MV)", "Lognormal", "t estandarizada", "Hiperbólica (lambda=1)"),
+       col = c("black", "darkorange", "steelblue", "darkgreen", "firebrick"),
+       lty = c(2, 1, 1, 1, 1), lwd = 2, bty = "n")
+```
+
+Ajustamos por máxima verosimilitud las cinco distribuciones candidatas para `acidez`. El histograma confirma una pronunciada asimetría derecha que es bien capturada tanto por la distribución Lognormal como por la distribución Hiperbólica ($\lambda = 1$) y la Gamma.
+
+```{r}
+ll.norm.aci <- sum(dnorm(acidez, mean = media.aci, sd = sd.aci, log = TRUE))
+ll.gamma.aci <- as.numeric(logLik(ajuste.gamma.aci))
+ll.lnorm.aci <- sum(dlnorm(acidez, meanlog = meanlog.aci, sdlog = sdlog.aci, log = TRUE))
+ll.std.aci <- sum(log(dstd(acidez, mean = par.std.aci[1], sd = par.std.aci[2], nu = par.std.aci[3])))
+ll.hyp.aci <- ajuste.hyp.aci$maxLik
+
+ll.aci <- c(ll.norm.aci, ll.gamma.aci, ll.lnorm.aci, ll.std.aci, ll.hyp.aci)
+
+tabla.aci <- data.frame(
+  Modelo = c("Normal", "Gamma", "Lognormal", "t estandarizada", "Hiperbólica (lambda=1)"),
+  k = k.5,
+  LogLik = round(ll.aci, 2),
+  AIC = round(-2 * ll.aci + 2 * k.5, 2),
+  BIC = round(-2 * ll.aci + k.5 * log(n), 2)
+)
+
+tabla.aci[order(tabla.aci$BIC), ]
+```
+
+En la comparación para `acidez`, el criterio AIC selecciona **`r tabla.aci$Modelo[which.min(tabla.aci$AIC)]`** (AIC $=$ `r paste(round(min(tabla.aci$AIC), 2))`) y el criterio BIC selecciona **`r tabla.aci$Modelo[which.min(tabla.aci$BIC)]`** (BIC $=$ `r paste(round(min(tabla.aci$BIC), 2))`). La Lognormal ($k = 2$) queda `r round(tabla.aci$AIC[tabla.aci$Modelo == "Lognormal"] - min(tabla.aci$AIC), 1)` puntos de AIC y `r round(tabla.aci$BIC[tabla.aci$Modelo == "Lognormal"] - min(tabla.aci$BIC), 1)` puntos de BIC por detrás de la Hiperbólica ($k = 4$), una diferencia que la penalización por los dos parámetros adicionales no compensa. Por ello, siguiendo el criterio BIC, seleccionamos la **distribución Hiperbólica** ($\lambda = 1$) para `acidez` y conservamos la Lognormal como referencia parsimoniosa.
+
+```{r}
+set.seed(123)
+acidez.jit <- jitter(acidez, amount = 0.05)
+ks.aci <- ks.test(acidez.jit, "phyperb", param = par.hyp.aci)
+ks.aci.lnorm <- ks.test(acidez.jit, "plnorm", meanlog = meanlog.aci, sdlog = sdlog.aci)
+ks.aci
+ks.aci.lnorm
+```
+
+Aplicamos el test de Kolmogorov-Smirnov, con `jitter` de amplitud $0.05$ (mitad de la resolución de medición), a la distribución Hiperbólica seleccionada y, como referencia, a la Lognormal. Para la Hiperbólica se obtiene $D_n =$ `r round(ks.aci$statistic, 4)` y $p =$ `r paste(signif(ks.aci$p.value, 3))` (`r ifelse(ks.aci$p.value > 0.05, "no se rechaza", "se rechaza")` la hipótesis nula al nivel $\alpha = 0.05$); para la Lognormal, $D_n =$ `r round(ks.aci.lnorm$statistic, 4)` y $p =$ `r paste(signif(ks.aci.lnorm$p.value, 3))` (`r ifelse(ks.aci.lnorm$p.value > 0.05, "no se rechaza", "se rechaza")`). Como en `alcohol`, la discretización y la estimación de parámetros con la propia muestra hacen que estos valores $p$ deban leerse como un diagnóstico aproximado.
+
+## Marginal 4: pH (`ph`)
+
+```{r}
+media.ph <- mean(ph)
+sd.ph <- sd(ph)
+
+ajuste.std.ph <- stdFit(ph)
+par.std.ph <- ajuste.std.ph$par
+
+ajuste.hyp.ph <- hyperbFit(ph)
+par.hyp.ph <- ajuste.hyp.ph$param
+
+x.ph <- seq(min(ph), max(ph), length.out = 500)
+dens.norm.ph <- dnorm(x.ph, mean = media.ph, sd = sd.ph)
+dens.std.ph <- dstd(x.ph, mean = par.std.ph[1], sd = par.std.ph[2], nu = par.std.ph[3])
+dens.hyp.ph <- dhyperb(x.ph, param = par.hyp.ph)
+
+hist(ph, breaks = 50, freq = FALSE,
+     col = "lightgray", border = "white",
+     main = "Ajuste de densidades marginales: pH",
+     xlab = "pH", ylab = "Densidad")
+
+matlines(x.ph,
+         cbind(dens.norm.ph, dens.std.ph, dens.hyp.ph),
+         type = "l", lwd = 2, lty = c(2, 1, 1),
+         col = c("black", "steelblue", "firebrick"))
+
+legend("topright",
+       legend = c("Normal", "t estandarizada", "Hiperbólica (lambda=1)"),
+       col = c("black", "steelblue", "firebrick"),
+       lty = c(2, 1, 1), lwd = 2, bty = "n")
+```
+
+Para la variable `ph`, cuya distribución empírica es simétrica pero presenta colas más pesadas que la normal, representamos el ajuste de los modelos Normal, $t$ de Student estandarizada e Hiperbólica ($\lambda = 1$).
+
+```{r}
+ll.norm.ph <- sum(dnorm(ph, mean = media.ph, sd = sd.ph, log = TRUE))
+ll.std.ph <- sum(log(dstd(ph, mean = par.std.ph[1], sd = par.std.ph[2], nu = par.std.ph[3])))
+ll.hyp.ph <- ajuste.hyp.ph$maxLik
+
+ll.ph <- c(ll.norm.ph, ll.std.ph, ll.hyp.ph)
+
+tabla.ph <- data.frame(
+  Modelo = c("Normal", "t estandarizada", "Hiperbólica (lambda=1)"),
+  k = k.3,
+  LogLik = round(ll.ph, 2),
+  AIC = round(-2 * ll.ph + 2 * k.3, 2),
+  BIC = round(-2 * ll.ph + k.3 * log(n), 2)
+)
+
+tabla.ph[order(tabla.ph$BIC), ]
+```
+
+En la tabla de `ph`, el criterio AIC selecciona **`r tabla.ph$Modelo[which.min(tabla.ph$AIC)]`** (AIC $=$ `r paste(round(min(tabla.ph$AIC), 2))`) y el criterio BIC selecciona **`r tabla.ph$Modelo[which.min(tabla.ph$BIC)]`** (BIC $=$ `r paste(round(min(tabla.ph$BIC), 2))`), por lo que seleccionamos la **distribución Hiperbólica** ($\lambda = 1$) para `ph`. Además, la log-verosimilitud de la $t$ estandarizada (`r tabla.ph$LogLik[tabla.ph$Modelo == "t estandarizada"]`) resulta inferior a la de la Normal (`r tabla.ph$LogLik[tabla.ph$Modelo == "Normal"]`), cuando la Normal es el límite de la $t$ para $\nu \to \infty$. Esto indica que `stdFit` no alcanza el máximo de la verosimilitud en esta variable (con $\widehat{\nu} =$ `r round(par.std.ph[3], 2)`), de modo que la $t$ estandarizada queda descartada como modelo marginal de `ph`.
+
+```{r}
+set.seed(123)
+ks.ph <- ks.test(jitter(ph, amount = 0.005), "phyperb", param = par.hyp.ph)
+ks.ph
+```
+
+El contraste de Kolmogorov-Smirnov sobre la distribución Hiperbólica ajustada a `ph` (con `jitter` de amplitud $0.005$, mitad de la resolución de medición) arroja $D_n =$ `r round(ks.ph$statistic, 4)` y un valor $p =$ `r paste(signif(ks.ph$p.value, 3))`, por lo que `r ifelse(ks.ph$p.value > 0.05, "no se rechaza", "se rechaza")` la hipótesis nula al nivel $\alpha = 0.05$.
+
+## Resumen de los contrastes de bondad de ajuste marginales
+
+```{r}
+tabla.ks <- data.frame(
+  Variable = c("alcohol", "densidad", "acidez", "ph"),
+  Modelo = c(tabla.alc$Modelo[which.min(tabla.alc$BIC)],
+             tabla.den$Modelo[which.min(tabla.den$BIC)],
+             tabla.aci$Modelo[which.min(tabla.aci$BIC)],
+             tabla.ph$Modelo[which.min(tabla.ph$BIC)]),
+  Estadistico_D = round(c(ks.alc$statistic, ks.den$statistic, ks.aci$statistic, ks.ph$statistic), 4),
+  Valor_p = signif(c(ks.alc$p.value, ks.den$p.value, ks.aci$p.value, ks.ph$p.value), 3)
+)
+
+tabla.ks
+```
+
+Reunimos en una única tabla los resultados del contraste de Kolmogorov-Smirnov para el modelo marginal seleccionado en cada variable. Estos valores $p$ son aproximados, porque los parámetros se han estimado con la propia muestra y las variables están medidas con resolución finita; por ello se interpretan junto con los criterios de información y los ajustes gráficos, y no como una validación definitiva de cada marginal.
+
+# Simulación conjunta del modelo completo y validación en escala original
+
+De acuerdo con el procedimiento de simulación visto en los Temas 1, 2 y 3, generamos observaciones sintéticas del vector $(X_1, X_2, X_3, X_4)$ combinando la cópula R-Vine estimada con las funciones cuantiles inversas $F_j^{-1}(U_j)$ de las cuatro marginales seleccionadas:
+
+- `alcohol`: función cuantil Hiperbólica con $\lambda = 1$ (`qhyperb`).
+- `densidad`: función cuantil $t$ de Student estandarizada (`qstd`).
+- `acidez`: función cuantil Hiperbólica con $\lambda = 1$ (`qhyperb`).
+- `ph`: función cuantil Hiperbólica con $\lambda = 1$ (`qhyperb`).
+
+```{r}
+set.seed(111)
+N.sim <- nrow(datos.vino)
+
+u.sim <- RVineSim(N.sim, ajuste.rvine)
+
+alcohol.sim <- qhyperb(u.sim[, 1], param = par.hyp.alc)
+densidad.sim <- qstd(u.sim[, 2], mean = par.std.den[1], sd = par.std.den[2], nu = par.std.den[3])
+acidez.sim <- qhyperb(u.sim[, 3], param = par.hyp.aci)
+ph.sim <- qhyperb(u.sim[, 4], param = par.hyp.ph)
+
+datos.simulados <- cbind(alcohol.sim, densidad.sim, acidez.sim, ph.sim)
+colnames(datos.simulados) <- c("alcohol", "densidad", "acidez", "ph")
+head(datos.simulados)
+```
+
+Fijamos la semilla en `111`, simulamos $N = 1599$ vectores uniformes dependientes mediante `RVineSim` y les aplicamos las funciones cuantiles marginales para obtener la matriz `datos.simulados` en las unidades fisicoquímicas originales.
+
+```{r}
+summary(datos.vino)
+summary(datos.simulados)
+```
+
+Comparamos los resúmenes estadísticos marginales de los datos reales y simulados. Las medianas, medias y cuartiles son próximos aunque no idénticos, ya que las marginales paramétricas suavizan la discretización de las lecturas de laboratorio. En los extremos, el rango simulado de `ph` es \[`r round(min(ph.sim), 2)`, `r round(max(ph.sim), 2)`\] frente al observado \[`r min(ph)`, `r max(ph)`\], y el de `alcohol` es \[`r round(min(alcohol.sim), 2)`, `r round(max(alcohol.sim), 2)`\] frente a \[`r min(alcohol)`, `r max(alcohol)`\]. Como las distribuciones Hiperbólica y $t$ tienen soporte no acotado, los valores simulados extremos pueden salirse del rango físico observado, de modo que el modelo debe usarse con cautela en las colas. `r ifelse(max(alcohol.sim) > max(alcohol) + 1, "En particular, el máximo simulado de alcohol supera en más de un punto el observado, lo que sugiere una cola derecha demasiado pesada en la Hiperbólica ajustada.", "")`
+
+```{r}
+tau.sim <- cor(datos.simulados, method = "kendall")
+dif.tau <- tau.sim - tau.kendall
+
+round(tau.sim, 4)
+round(dif.tau, 4)
+```
+
+Calculamos la matriz de la $\tau$ de Kendall de la muestra simulada (`tau.sim`) y la matriz de diferencias respecto a la $\tau$ observada (`dif.tau`). La discrepancia máxima absoluta entre las seis parejas es `r round(max(abs(dif.tau)), 4)`, de modo que la cópula R-Vine reproduce la dependencia por rangos con diferencias de ese orden.
+
+```{r}
+pairs(datos.simulados,
+      col = rgb(1, 0, 0, 0.25),
+      pch = 16,
+      main = "Diagramas de dispersión de las 6 parejas simuladas")
+```
+
+Representamos la matriz completa de diagramas de dispersión (`pairs`) para las seis parejas de variables simuladas, verificando que se conserva la geometría global de las cuatro dimensiones.
+
+```{r}
+par(mfrow = c(1, 2))
+
+xlim.1 <- range(c(densidad, densidad.sim))
+ylim.1 <- range(c(acidez, acidez.sim))
+
+plot(densidad, acidez,
+     col = rgb(0, 0, 1, 0.3), pch = 16,
+     xlim = xlim.1, ylim = ylim.1,
+     main = "Observados: Densidad vs Acidez",
+     xlab = "Densidad", ylab = "Acidez fija")
+
+plot(densidad.sim, acidez.sim,
+     col = rgb(1, 0, 0, 0.3), pch = 16,
+     xlim = xlim.1, ylim = ylim.1,
+     main = "Simulados: Densidad vs Acidez",
+     xlab = "Densidad simulada", ylab = "Acidez fija simulada")
+
+```
+
+En este primer gráfico comparativo para el par `densidad`–`acidez` (con los mismos límites en ambos ejes) se compara la inclinación positiva y la dispersión hacia valores altos de acidez entre los datos observados y los simulados con la marginal Hiperbólica de la acidez fija.
+
+```{r}
+par(mfrow = c(1, 2))
+
+xlim.2 <- range(c(acidez, acidez.sim))
+ylim.2 <- range(c(ph, ph.sim))
+
+plot(acidez, ph,
+     col = rgb(0, 0, 1, 0.3), pch = 16,
+     xlim = xlim.2, ylim = ylim.2,
+     main = "Observados: Acidez vs pH",
+     xlab = "Acidez fija", ylab = "pH")
+
+plot(acidez.sim, ph.sim,
+     col = rgb(1, 0, 0, 0.3), pch = 16,
+     xlim = xlim.2, ylim = ylim.2,
+     main = "Simulados: Acidez vs pH",
+     xlab = "Acidez fija simulada", ylab = "pH simulado")
+
+```
+
+En este segundo gráfico comparativo para el par `acidez`–`ph` se contrasta la tendencia decreciente observada con la simulada, usando los mismos límites en ambos ejes. Conviene observar la dispersión en los extremos, donde las marginales de soporte no acotado pueden generar puntos fuera del rango muestral.
+
+# Conclusiones
+
+1.  **Calidad de datos y tratamiento de empates:** La auditoría sobre las $n = 1599$ observaciones confirmó la ausencia de valores perdidos y la presencia de $240$ registros duplicados y de empates por redondeo instrumental. El análisis de sensibilidad sobre la muestra sin duplicados ($n = 1359$) mostró que la topología de los árboles Vine (`Matrix`) `r ifelse(identical(ajuste.rvine$Matrix, ajuste.rvine.dedup$Matrix), "permanece idéntica", "cambia")`, con familias coincidentes en `r sum(comparacion.sensibilidad$Familia_Completo == comparacion.sensibilidad$Familia_SinDuplicados)` de $6$ aristas y $\tau$ que difieren como máximo en `r round(max(abs(comparacion.sensibilidad$Tau_Completo - comparacion.sensibilidad$Tau_SinDuplicados)), 3)`.
+2.  **Adecuación de las distribuciones marginales:** Seleccionando por BIC, `alcohol`, `acidez` y `ph` se modelizan mediante la **distribución Hiperbólica** ($\lambda = 1$), mientras que `densidad` se describe mediante la **distribución** $t$ **de Student estandarizada**. En `acidez`, la Lognormal queda `r round(tabla.aci$BIC[tabla.aci$Modelo == "Lognormal"] - min(tabla.aci$BIC), 1)` puntos de BIC por detrás de la Hiperbólica. En `ph`, la $t$ estandarizada no alcanza ni la verosimilitud de la Normal, por lo que se descarta. Según los contrastes de Kolmogorov-Smirnov (Sección 7.5), `r ifelse(ks.alc$p.value < 0.05, "la Hiperbólica de alcohol es la marginal con peor ajuste (se rechaza al 5 %)", "no se rechaza ninguna de las marginales seleccionadas")`; estos contrastes se interpretan con cautela, por los parámetros estimados y la discretización de las medidas.
+3.  **Superioridad de las cópulas Vine frente a las extensiones multivariantes clásicas:** La descomposición mediante cópulas Vine logró un AIC (`r round(ajuste.rvine$AIC, 2)`) y un BIC (`r round(ajuste.rvine$BIC, 2)`) sustancialmente mejores que la cópula gaussiana 4D (BIC $=$ `r round(BIC(ajuste.gauss.4d), 2)`) y la cópula $t$ de Student 4D (BIC $=$ `r round(BIC(ajuste.t.4d), 2)`), gracias a la posibilidad de asignar familias bivariantes específicas a cada par.
+4.  **Interpretación fisicoquímica de la estructura D-Vine:** El algoritmo de Dißmann identificó como estructura óptima en el primer árbol $T_1$ la cadena lineal `alcohol` — `densidad` — `acidez` — `ph` (estructura D-Vine), superando a la topología en estrella C-Vine (BIC $=$ `r round(ajuste.cvine$BIC, 2)`). Esta estructura indica que la densidad, asociada de forma opuesta con el alcohol y de forma positiva con la acidez fija, y la acidez fija, fuertemente asociada con el pH, constituyen el eje de la dependencia observada. Se trata de asociación estadística y no de causalidad.
+5.  **Limitaciones:** Las marginales paramétricas tienen soporte no acotado y generan valores simulados fuera del rango observado; los contrastes de Kolmogorov-Smirnov son aproximados; el contraste de bondad de ajuste de la R-Vine se calculó sobre una submuestra de $m = 500$ observaciones y su valor $p$ no demuestra que el modelo sea el verdadero generador de los datos; y las familias de dos parámetros quedaron excluidas del Vine por no estar implementadas en `RVineGofTest`.
