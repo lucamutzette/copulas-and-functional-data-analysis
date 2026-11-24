@@ -1,0 +1,564 @@
+---
+title: "Caso2_Analisi_funzionale"
+author: "Marco_Sotgiu"
+format: html
+editor: visual
+---
+
+## Caricamento dataset
+
+In questo primo blocco di codice carichiamo i dati con la quale lavoreremo per tutto il secondo caso
+
+```{r}
+curvas <- read.csv("data/seoul_curvas_352x24.csv", check.names = FALSE)
+metadatos <- read.csv("data/seoul_metadatos_352.csv", check.names = FALSE)
+
+dim(curvas)
+head(curvas)
+
+dim(metadatos)
+head(metadatos)
+
+
+```
+
+## Preparazione dei dati
+
+Ogni giornata è considerata un'osservazione funzionale: una realizzazione discreta di una curva continua $x_i(t)$, osservata nelle 24 ore $t_j = 0, \dots, 23$. Si assume il modello
+
+$$y_{ij} = x_i(t_j) + \varepsilon_{ij}, \quad i = 1, \dots, 352, \; j = 1, \dots, 24.$$
+
+I dati vengono organizzati in una matrice $24 \times 352$, con le ore nelle righe e le giornate nelle colonne, il formato richiesto dalle funzioni del pacchetto `fda`. Si verifica inoltre che curve e metadati siano allineati per data, perché le variabili di contesto (stagione, festivo, weekend) serviranno a interpretare i risultati.
+
+```{r}
+# Rimuove la colonna Fecha, se è presente
+curve_orarie <- as.matrix(curvas[, grep("^h[0-9]{2}$", names(curvas))])
+
+ore <- 0:23
+
+matplot(
+  x = ore,
+  y = t(curve_orarie),
+  type = "l",
+  lty = 1,
+  col = rainbow(nrow(curve_orarie)),
+  xlab = "Ora del giorno",
+  ylab = "Numero di biciclette noleggiate",
+  main = "Profili giornalieri dei noleggi"
+)
+```
+
+Ora devo capire quale funzioni di base sono più adatte (B-spline o Fourier)al task, trovare numero di funzioni più adatto i può usare la GCV o un criterio informativo, come AIC o BIC: in generale, si preferisce il valore che bilancia meglio l’adattamento e la complessità e il parametro di smussamento più adeguato tramite GCV
+
+Prima di tutto mi creo una matrice dove possa lavorare al meglio con i miei dati
+
+```{r}
+library(fda)
+
+ore <- 0:23                                              # punti del dominio t_j
+noleggi <- as.matrix(curvas[, grep("^h[0-9]{2}$", names(curvas))])
+storage.mode(noleggi) <- "double"
+y <- t(noleggi)                                          # 24 x 352: righe = ore, colonne = curve (formato richiesto da smooth.basis)
+
+stopifnot(all(curvas$Fecha == metadatos$Fecha))          # [NON LEZIONI] verifica che curve e metadati abbiano le stesse date nello stesso ordine
+dim(y)
+```
+
+## Selezione congiunta del numero di basi e del parametro di smoothing
+
+Ogni curva viene rappresentata come combinazione lineare di $K$ funzioni base, $x_i(t) \approx \sum_{k=1}^{K} c_{ik}\,\phi_k(t)$. I coefficienti si stimano con lo smoothing penalizzato:
+
+$$\min_{\mathbf{c}} \; (\mathbf{y} - \boldsymbol{\Phi}\mathbf{c})^\top(\mathbf{y} - \boldsymbol{\Phi}\mathbf{c}) + \lambda \int \big(x''(t)\big)^2 dt,$$
+
+dove la derivata seconda misura la rugosità della curva. La rappresentazione dipende da due parametri: $K$, che fissa la flessibilità massima della base, e $\lambda$, che regola il compromesso tra adattamento ai dati e regolarità.
+
+Entrambi i parametri vengono scelti con la Validazione Incrociata Generalizzata,
+
+$$GCV(\lambda) = \frac{n \cdot \sum_{j}(y_j - \hat{x}(t_j))^2}{(n - df(\lambda))^2},$$
+
+dove $df(\lambda) = \mathrm{tr}(\mathbf{S}_\lambda)$ sono i gradi di libertà effettivi. Come suggerito nel Tema 4, per ogni valore di $K$ si cerca il $\lambda$ ottimo su una griglia logaritmica, e si sceglie la coppia $(K, \lambda)$ con GCV minima. La GCV è mediata sulle 352 curve, così da ottenere parametri comuni a tutte le giornate: è una condizione necessaria perché le analisi successive (outlier e FPCA) confrontino curve rappresentate nello stesso modo. Le combinazioni in cui $df$ si avvicina a $n = 24$ vengono escluse, perché il denominatore della GCV tende a zero e il criterio diverge.
+
+```{r}
+# =========================================================
+# 2. FUNZIONI PER LA RICERCA CONGIUNTA (K, lambda)
+#    Il Tema 4 descrive la procedura ma non dà il codice
+# =========================================================
+log_lambdas <- seq(-4, 6, 0.5)                           # griglia log10(lambda); [NON LEZIONI] range ridotto rispetto a -10..10 della lezione
+
+ricerca_gcv <- function(crea_base, K_valori) {           # [NON LEZIONI] funzione definita da noi, riutilizzabile per entrambe le basi
+  ris <- expand.grid(K = K_valori, log_lambda = log_lambdas)  # [NON LEZIONI] tutte le combinazioni K x lambda
+  ris$gcv <- NA
+  ris$df  <- NA # gradi libertà
+  for (r in seq_len(nrow(ris))) {                        # stesso ciclo della lezione, esteso anche su K
+    base <- crea_base(ris$K[r])
+    par  <- fdPar(fdobj = base, Lfdobj = 2, lambda = 10^ris$log_lambda[r])  # penalizza la derivata seconda, come in lezione
+    aj   <- smooth.basis(argvals = ore, y = y, fdParobj = par)
+    ris$gcv[r] <- mean(aj$gcv)                           # GCV media sulle curve, come in lezione
+    ris$df[r]  <- aj$df                                  # gradi di libertà effettivi = traccia(S_lambda)
+  }
+  ris$gcv[!is.finite(ris$gcv)] <- NA                     # [NON LEZIONI] elimina la GCV infinita quando df si avvicina a n = 24
+  ris
+}
+
+grafico_gcv <- function(ris, titolo) {                   # [NON LEZIONI] funzione grafica definita da noi
+  M <- tapply(ris$gcv, list(ris$log_lambda, ris$K), identity)  # [NON LEZIONI] matrice lambda (righe) x K (colonne)
+  matplot(as.numeric(rownames(M)), M, type = "l", lty = 1,
+          col = hcl.colors(ncol(M), "viridis"),          # [NON LEZIONI] palette di colori
+          log = "y",                                     # [NON LEZIONI] asse y in scala log, la GCV varia di ordini di grandezza
+          xlab = expression(log[10](lambda)),            # [NON LEZIONI] etichetta matematica
+          ylab = "GCV medio (scala log)", main = titolo)
+  legend("topleft", legend = paste("K =", colnames(M)), cex = 0.6, ncol = 2,
+         col = hcl.colors(ncol(M), "viridis"), lty = 1, bty = "n")
+}
+```
+
+### Base B-spline
+
+Si usano B-spline cubiche (ordine 4) sul dominio $[0, 23]$, con $K$ da 6 a 23. Le B-spline sono funzioni locali: ciascuna è diversa da zero solo in un intervallo limitato del dominio. Per questo sono adatte a rappresentare cambi bruschi in punti specifici, come i picchi delle ore di punta. Per ogni $K$ si rappresenta la curva $GCV(\lambda)$ e la GCV minima ottenibile, così da individuare il punto oltre il quale aumentare il numero di basi non migliora più l'adattamento.
+
+```{r}
+# =========================================================
+# 3. RICERCA CON BASE B-SPLINE (cubiche, norder = 4)
+# =========================================================
+crea_bspline <- function(K) {                            # [NON LEZIONI] wrapper di create.bspline.basis
+  create.bspline.basis(rangeval = c(0, 23), nbasis = K, norder = 4)
+}
+
+ris_bs <- ricerca_gcv(crea_bspline, K_valori = 6:23)     # K < n = 24
+
+grafico_gcv(ris_bs, "GCV - base B-spline")               # una curva GCV(lambda) per ogni K
+
+migliore_bs <- ris_bs[which.min(ris_bs$gcv), ]           # coppia (K, lambda) con GCV minima, come which.min in lezione
+migliore_bs
+
+min_per_K_bs <- aggregate(gcv ~ K, data = ris_bs, FUN = min)  # [NON LEZIONI] GCV minima ottenibile per ciascun K
+plot(min_per_K_bs$K, min_per_K_bs$gcv, type = "b", pch = 19,
+     xlab = "Numero di basi K", ylab = "GCV minima",
+     main = "B-spline: GCV minima per ogni K")
+```
+
+### Base di Fourier
+
+Si usa una base di Fourier con periodo di 24 ore sul dominio $[0, 24]$, con $K$ dispari da 5 a 23 (la costante più coppie di seni e coseni). La base di Fourier è globale e periodica, e quindi adatta a un fenomeno ciclico come il profilo giornaliero, in cui la fine della giornata si raccorda con l'inizio della successiva. La procedura di selezione è la stessa usata per le B-spline.
+
+```{r}
+# =========================================================
+# 4. RICERCA CON BASE DI FOURIER (periodo 24 ore)
+# =========================================================
+crea_fourier <- function(K) {                            # [NON LEZIONI] wrapper di create.fourier.basis
+  create.fourier.basis(rangeval = c(0, 24), nbasis = K, period = 24)  # [NON LEZIONI] dominio 0-24: il giorno si chiude su se stesso
+}
+
+ris_fo <- ricerca_gcv(crea_fourier, K_valori = seq(5, 23, 2))  # K dispari: costante + coppie seno/coseno (come in lezione)
+
+grafico_gcv(ris_fo, "GCV - base di Fourier")
+
+migliore_fo <- ris_fo[which.min(ris_fo$gcv), ]
+migliore_fo
+
+min_per_K_fo <- aggregate(gcv ~ K, data = ris_fo, FUN = min)  # [NON LEZIONI]
+plot(min_per_K_fo$K, min_per_K_fo$gcv, type = "b", pch = 19,
+     xlab = "Numero di basi K", ylab = "GCV minima",
+     main = "Fourier: GCV minima per ogni K")
+```
+
+## Confronto tra le basi
+
+Le due basi vengono ristimate con la rispettiva coppia ottima $(K, \lambda)$ e confrontate attraverso i gradi di libertà effettivi, la GCV media e l'errore quadratico medio dei residui (RMSE). L'RMSE, espresso in biciclette all'ora, aiuta a capire quanto sia grande l'errore rispetto alla scala dei dati. Poiché le due basi sono stimate sugli stessi dati, la GCV permette di confrontarle direttamente.
+
+```{r}
+# =========================================================
+# 5. AJUSTE FINALE CON I PARAMETRI OTTIMI E CONFRONTO
+# =========================================================
+par_bs <- fdPar(crea_bspline(migliore_bs$K), Lfdobj = 2, lambda = 10^migliore_bs$log_lambda)
+aj_bs  <- smooth.basis(argvals = ore, y = y, fdParobj = par_bs)
+
+par_fo <- fdPar(crea_fourier(migliore_fo$K), Lfdobj = 2, lambda = 10^migliore_fo$log_lambda)
+aj_fo  <- smooth.basis(argvals = ore, y = y, fdParobj = par_fo)
+
+confronto <- data.frame(
+  base       = c("B-spline", "Fourier"),
+  K          = c(migliore_bs$K, migliore_fo$K),
+  log_lambda = c(migliore_bs$log_lambda, migliore_fo$log_lambda),
+  df         = c(aj_bs$df, aj_fo$df),
+  GCV_medio  = c(mean(aj_bs$gcv), mean(aj_fo$gcv)),
+  RMSE       = c(sqrt(mean((eval.fd(ore, aj_bs$fd) - y)^2)),   # [NON LEZIONI] errore medio in biciclette/ora
+                 sqrt(mean((eval.fd(ore, aj_fo$fd) - y)^2)))
+)
+confronto
+```
+
+## Verifica visiva dell'adattamento
+
+Un valore basso della GCV non basta a garantire un buon adattamento, per cui l'ajuste viene verificato anche graficamente. Prima si rappresentano tutte le curve smussate con entrambe le basi, per controllare l'assenza di oscillazioni spurie e riconoscere le forme principali dei profili. Poi si sovrappongono le due curve stimate ai dati osservati per un giorno feriale e uno di weekend. Il giorno feriale è il caso più impegnativo, perché il profilo presenta due picchi stretti (8:00 e 18:00) che la rappresentazione funzionale deve riprodurre senza appiattirli.
+
+```{r}
+# =========================================================
+# 6. VERIFICA VISIVA
+# =========================================================
+par(mfrow = c(1, 2))
+plot(aj_bs$fd, main = "Curve smussate - B-spline", xlab = "Ora", ylab = "Noleggi")
+plot(aj_fo$fd, main = "Curve smussate - Fourier",  xlab = "Ora", ylab = "Noleggi")
+par(mfrow = c(1, 1))
+
+giorni_esempio <- c(which(!metadatos$Fin_de_semana)[1],   # primo giorno feriale
+                    which(metadatos$Fin_de_semana)[1])    # primo giorno di weekend
+griglia <- seq(0, 23, length.out = 200)                   # [NON LEZIONI] griglia fine per disegnare la curva continua
+
+par(mfrow = c(1, 2))
+for (g in giorni_esempio) {
+  plot(ore, y[, g], pch = 19, xlab = "Ora", ylab = "Noleggi",
+       main = paste(metadatos$Fecha[g],
+                    ifelse(metadatos$Fin_de_semana[g], "(weekend)", "(feriale)")))  # [NON LEZIONI] ifelse per l'etichetta
+  lines(griglia, eval.fd(griglia, aj_bs$fd[g]), col = "steelblue", lwd = 2)
+  lines(griglia, eval.fd(griglia, aj_fo$fd[g]), col = "darkorange", lwd = 2, lty = 2)
+  legend("topleft", c("B-spline", "Fourier"), col = c("steelblue", "darkorange"),
+         lty = c(1, 2), lwd = 2, bty = "n")
+}
+par(mfrow = c(1, 1))
+```
+
+## Scelta della rappresentazione funzionale
+
+Per le analisi successive si tiene la base con la GCV media più bassa, confermata dalla verifica visiva. L'oggetto funzionale ottenuto è il punto di partenza per l'analisi descrittiva funzionale, l'individuazione delle curve anomale e l'analisi delle componenti principali funzionali. Tutte queste analisi dipendono dalla qualità di questo ajuste.
+
+```{r}
+
+curve_fd <- if (mean(aj_bs$gcv) <= mean(aj_fo$gcv)) aj_bs$fd else aj_fo$fd
+curve_fd$basis$type
+
+```
+
+# Analisi descrittiva funzionale
+
+A partire dalla rappresentazione funzionale scelta (base B-spline), si studiano le caratteristiche principali del campione di curve. Le funzioni $x_i(t)$ sono sostituite dalle loro stime $\hat{x}_i(t)$, quindi la qualità di tutte le analisi che seguono dipende dalla qualità dello smoothing. Per i metodi che lavorano su valori discreti (profondità, boxplot funzionale, MS-plot), le curve vengono valutate su una griglia fine del dominio $[0, 23]$.
+
+```{r}
+library(fdaoutlier)
+library(tidyverse)
+
+griglia <- seq(0, 23, by = 0.25)                         # [NON LEZIONI] griglia più fine delle 24 ore osservate (la lezione valuta sui soli punti osservati)
+mat_curve <- t(eval.fd(griglia, curve_fd))               # 352 x n_griglia: curve per righe, come richiesto da fdaoutlier
+feriali <- which(!metadatos$Fin_de_semana)               # [NON LEZIONI] indici dei giorni feriali
+weekend <- which(metadatos$Fin_de_semana)                # [NON LEZIONI] indici dei giorni di weekend
+```
+
+## Media funzionale
+
+La media funzionale $\hat{\mu}(t) = \frac{1}{N}\sum_{i=1}^{N} \hat{x}_i(t)$ si ottiene come media punto per punto delle curve e rappresenta il profilo giornaliero medio di utilizzo. Il campione contiene due tipologie di giornata molto diverse (feriali e weekend), quindi la media globale è una forma intermedia che non coincide con nessuna delle due. Per questo si rappresentano anche le medie dei due gruppi.
+
+```{r}
+plot.fd(curve_fd, main = "Profili giornalieri e media funzionale",
+        xlab = "Ora del giorno", ylab = "Noleggi", lty = 1, col = "gray70", lwd = 1)
+lines(mean.fd(curve_fd), lwd = 3, col = "blue")
+legend("topleft", legend = c("Giornate", "Media funzionale"),
+       col = c("gray70", "blue"), lwd = c(1, 3), bty = "n")
+
+media_feriali <- mean.fd(curve_fd[feriali])              # [NON LEZIONI] media dei soli giorni feriali
+media_weekend <- mean.fd(curve_fd[weekend])              # [NON LEZIONI] media dei soli giorni di weekend
+
+plot(mean.fd(curve_fd), lwd = 3, col = "blue",           # [NON LEZIONI] confronto tra le medie dei gruppi
+     ylim = range(eval.fd(griglia, media_feriali), eval.fd(griglia, media_weekend)),
+     main = "Media funzionale: globale, feriali e weekend",
+     xlab = "Ora del giorno", ylab = "Noleggi")
+lines(media_feriali, lwd = 2, col = "darkgreen")
+lines(media_weekend, lwd = 2, col = "darkorange")
+legend("topleft", legend = c("Globale", "Feriali", "Weekend"),
+       col = c("blue", "darkgreen", "darkorange"), lwd = c(3, 2, 2), bty = "n")
+```
+
+## Variabilità funzionale
+
+La deviazione standard funzionale $\hat{\sigma}(t)$, radice quadrata di $\hat{\sigma}^2(t) = \frac{1}{N-1}\sum_{i=1}^{N}(\hat{x}_i(t) - \hat{\mu}(t))^2$, misura in ogni ora quanto le giornate si discostano dal profilo medio. Indica quindi in quali momenti della giornata il comportamento degli utenti è più variabile.
+
+```{r}
+plot(sd.fd(curve_fd), main = "Deviazione standard funzionale",
+     xlab = "Ora del giorno", ylab = "Deviazione standard (noleggi)",
+     lwd = 3, col = "blue")
+```
+
+## Covarianza funzionale
+
+La funzione di covarianza $\hat{\gamma}(s, t) = \frac{1}{N-1}\sum_{i=1}^{N}(\hat{x}_i(s) - \hat{\mu}(s))(\hat{x}_i(t) - \hat{\mu}(t))$ misura la relazione tra l'utilizzo in due ore diverse della giornata. È simmetrica e sulla diagonale ($s = t$) restituisce la varianza. Valori elevati fuori dalla diagonale indicano ore che tendono a essere alte o basse insieme nelle stesse giornate.
+
+```{r}
+plot(sd.fd(curve_fd), main = "Deviazione standard funzionale",
+     xlab = "Ora del giorno", ylab = "Deviazione standard (noleggi)",
+     lwd = 3, col = "blue")
+```
+
+## Covarianza funzionale
+
+La funzione di covarianza $\hat{\gamma}(s, t) = \frac{1}{N-1}\sum_{i=1}^{N}(\hat{x}_i(s) - \hat{\mu}(s))(\hat{x}_i(t) - \hat{\mu}(t))$ misura la relazione tra l'utilizzo in due ore diverse della giornata. È simmetrica e sulla diagonale ($s = t$) restituisce la varianza. Valori elevati fuori dalla diagonale indicano ore che tendono a essere alte o basse insieme nelle stesse giornate.
+
+```{r}
+cov_bifd <- var.fd(curve_fd)                             # [NON LEZIONI] stima della covarianza (oggetto bivariato)
+cov_mat  <- eval.bifd(griglia, griglia, cov_bifd)        # [NON LEZIONI] valutazione su griglia x griglia
+
+filled.contour(griglia, griglia, cov_mat,                # [NON LEZIONI] rappresentazione come mappa di livello
+               color.palette = function(n) hcl.colors(n, "YlOrRd", rev = TRUE),
+               xlab = "Ora s", ylab = "Ora t",
+               main = "Covarianza funzionale")
+```
+
+## Derivata funzionale
+
+La derivata prima $x_i'(t)$ rappresenta la velocità di variazione dell'utilizzo. Il massimo della derivata media corrisponde all'ora in cui i noleggi crescono più rapidamente, il minimo a quella in cui calano più rapidamente. Poiché i due tipi di giornata hanno dinamiche diverse, l'analisi viene fatta anche separatamente per feriali e weekend. La stima delle derivate è sensibile allo smoothing, e il valore di $\lambda$ scelto con la GCV garantisce curve sufficientemente regolari.
+
+```{r}
+deriv_fd <- deriv.fd(curve_fd, Lfdobj = 1)
+plot(deriv_fd, main = "Derivate prime delle curve", xlab = "Ora del giorno",
+     ylab = "Variazione noleggi / ora", col = "gray70", lty = 1)
+abline(h = 0, lty = 2)
+
+media_deriv <- mean.fd(deriv_fd)
+plot(media_deriv, lwd = 3, col = "blue", main = "Derivata media",
+     xlab = "Ora del giorno", ylab = "Variazione noleggi / ora")
+abline(h = 0, lty = 2)
+
+ora_crescita <- function(fdobj) griglia[which.max(eval.fd(griglia, fdobj))]  # [NON LEZIONI] ora di crescita massima
+ora_calo     <- function(fdobj) griglia[which.min(eval.fd(griglia, fdobj))]  # [NON LEZIONI] ora di calo massimo
+
+data.frame(                                                                  # [NON LEZIONI] tabella riassuntiva per gruppo
+  gruppo        = c("Tutte", "Feriali", "Weekend"),
+  ora_crescita  = c(ora_crescita(media_deriv),
+                    ora_crescita(mean.fd(deriv_fd[feriali])),
+                    ora_crescita(mean.fd(deriv_fd[weekend]))),
+  ora_calo      = c(ora_calo(media_deriv),
+                    ora_calo(mean.fd(deriv_fd[feriali])),
+                    ora_calo(mean.fd(deriv_fd[weekend])))
+)
+```
+
+# Individuazione delle curve atipiche
+
+## Profondità funzionale e mediana
+
+Per ordinare le curve dalla più centrale alla più esterna si usa la profondità di banda modificata (MBD). Per ogni curva si calcola la proporzione del dominio in cui essa è contenuta nelle bande formate da coppie di altre curve, e si fa la media su tutte le coppie. La curva con MBD massima è la mediana funzionale. A differenza della media, è una giornata realmente osservata e non è influenzata dalle curve estreme.
+
+```{r}
+depths <- band_depth(mat_curve)
+
+median_index <- which.max(depths)
+cat("Mediana funzionale: giornata", metadatos$Fecha[median_index],
+    "| MBD =", round(max(depths), 4), "\n")
+metadatos[median_index, ]                                # [NON LEZIONI] caratteristiche della giornata mediana
+
+plot.fd(curve_fd, main = "Media e mediana funzionale",
+        xlab = "Ora del giorno", ylab = "Noleggi", lty = 1, col = "gray70", lwd = 1)
+lines(mean.fd(curve_fd), lwd = 3, col = "blue")
+lines(curve_fd[median_index], lwd = 3, col = "red")
+legend("topleft", legend = c("Giornate", "Media funzionale", "Mediana funzionale"),
+       col = c("gray70", "blue", "red"), lwd = c(1, 3, 3), bty = "n")
+```
+
+## Boxplot funzionale
+
+Il boxplot funzionale estende il boxplot classico usando l'ordinamento dato dalla MBD. La regione centrale è delimitata dal 50% delle curve più profonde, con contorni $M_{\min}(t)$ e $M_{\max}(t)$. Le barriere si ottengono allargando la regione centrale di un fattore $c = 1.5$:
+
+$$UL(t) = M_{\max}(t) + c\,(M_{\max}(t) - M_{\min}(t)), \qquad LL(t) = M_{\min}(t) - c\,(M_{\max}(t) - M_{\min}(t)).$$
+
+Una curva è considerata atipica in magnitudine se in almeno un punto del dominio esce dalle barriere.
+
+```{r}
+n_curves  <- nrow(mat_curve)
+MBD_order <- order(depths, decreasing = TRUE)
+n_central <- ceiling(n_curves * 0.5)
+Y_FICR    <- mat_curve[MBD_order[1:n_central], ]
+
+C_L <- apply(Y_FICR, 2, min)
+C_U <- apply(Y_FICR, 2, max)
+FICR_func <- C_U - C_L
+
+c_factor <- 1.5
+Fence_L <- C_L - c_factor * FICR_func
+Fence_U <- C_U + c_factor * FICR_func
+
+is_outlier <- rep(FALSE, n_curves)
+for (i in 1:n_curves) {
+  if (any(mat_curve[i, ] > Fence_U) || any(mat_curve[i, ] < Fence_L)) {
+    is_outlier[i] <- TRUE
+  }
+}
+outlier_box <- which(is_outlier)
+cat("Outlier (boxplot funzionale):", length(outlier_box), "\n")
+
+data_long <- data.frame(
+  t  = rep(griglia, times = n_curves),
+  y  = as.vector(t(mat_curve)),
+  id = rep(1:n_curves, each = length(griglia)),
+  is_outlier = rep(is_outlier, each = length(griglia))
+)
+df_quartiles <- data.frame(t = griglia, C_L = C_L, C_U = C_U)
+df_fence     <- data.frame(t = griglia, Fence_L = Fence_L, Fence_U = Fence_U)
+df_mediana   <- data.frame(t = griglia, y = mat_curve[median_index, ])
+
+ggplot(data_long, aes(x = t, y = y, group = id)) +
+  geom_line(data = subset(data_long, !is_outlier), alpha = 0.15, color = "gray40") +
+  geom_ribbon(data = df_fence, aes(x = t, ymin = Fence_L, ymax = Fence_U),
+              fill = "lightblue", alpha = 0.2, inherit.aes = FALSE) +
+  geom_ribbon(data = df_quartiles, aes(x = t, ymin = C_L, ymax = C_U),
+              fill = "steelblue", alpha = 0.4, inherit.aes = FALSE) +
+  geom_line(data = df_mediana, aes(x = t, y = y), color = "red",
+            linewidth = 1.5, inherit.aes = FALSE) +
+  geom_line(data = subset(data_long, is_outlier), color = "red",
+            linetype = "dashed", linewidth = 0.8) +
+  labs(title = "Boxplot funzionale (MBD)",
+       subtitle = paste("Outlier di magnitudine individuati:", length(outlier_box)),
+       x = "Ora del giorno", y = "Noleggi") +
+  theme_minimal()
+```
+
+## Outlier di forma: MS-plot
+
+Il boxplot funzionale individua soprattutto curve con valori estremi, ma non giornate con un andamento insolito a livelli normali. Per questo si usa il MS-plot di Dai e Genton. Per ogni curva si calcola l'atipicità direzionale puntuale $O_i(t) = (x_i(t) - m(t)) / \mathrm{MAD}(F_t)$, da cui si ottengono:
+
+- l'atipicità di magnitudine $MO_i = \frac{1}{|T|}\int_T O_i(t)\,dt$, cioè quanto la curva è mediamente sopra o sotto le altre;
+- l'atipicità di forma $VO_i = \frac{1}{|T|}\int_T (O_i(t) - MO_i)^2\,dt$, cioè quanto cambia la sua posizione relativa nel corso della giornata;
+
+con la scomposizione $FO_i = MO_i^2 + VO_i$. Le curve vengono rappresentate nel piano $(MO_i, VO_i)$. Sono atipiche quelle la cui distanza di Mahalanobis robusta supera la soglia data dal quantile di una $\chi^2_2$, cioè i punti fuori dall'ellisse di controllo.
+
+```{r}
+ms_result  <- msplot(mat_curve, plot = TRUE)
+outlier_ms <- ms_result$outliers
+cat("Outlier (MS-plot):", length(outlier_ms), "\n")
+```
+
+## Interpretazione delle giornate anomale
+
+Le giornate individuate dai due metodi vengono caratterizzate con i metadati disponibili (data, giorno della settimana, stagione, festività e noleggi totali), per capire se l'anomalia è dovuta a un livello di utilizzo eccezionale, a una festività che rende un giorno feriale simile a un weekend, o a eventi esterni che interrompono il normale andamento della giornata.
+
+```{r}
+tabella_outlier <- data.frame(                           # [NON LEZIONI] tabella con i metadati delle giornate anomale
+  indice   = sort(union(outlier_box, outlier_ms)),
+  Fecha    = metadatos$Fecha[sort(union(outlier_box, outlier_ms))],
+  giorno   = weekdays(as.Date(metadatos$Fecha[sort(union(outlier_box, outlier_ms))])),
+  metadatos[sort(union(outlier_box, outlier_ms)), c("Temporada", "Festivo", "Total_diario")],
+  boxplot  = sort(union(outlier_box, outlier_ms)) %in% outlier_box,
+  ms_plot  = sort(union(outlier_box, outlier_ms)) %in% outlier_ms
+)
+tabella_outlier
+
+table(Festivo = metadatos$Festivo, Outlier_MS = seq_len(n_curves) %in% outlier_ms)  # [NON LEZIONI] legame outlier-festività
+
+Y_df <- as.data.frame(mat_curve)
+colnames(Y_df) <- griglia
+Y_df$ID <- 1:n_curves
+
+Y_long <- tidyr::pivot_longer(Y_df, cols = -ID, names_to = "Ora", values_to = "Noleggi")
+Y_long$Ora <- as.numeric(Y_long$Ora)
+Y_long$Clasificacion <- ifelse(Y_long$ID %in% outlier_ms, "Outlier", "Normale")
+
+ggplot(Y_long, aes(x = Ora, y = Noleggi, group = ID)) +
+  geom_line(data = subset(Y_long, Clasificacion == "Normale"),
+            color = "gray50", alpha = 0.15, linewidth = 0.4) +
+  geom_line(data = subset(Y_long, Clasificacion == "Outlier"),
+            color = "red", alpha = 0.9, linewidth = 0.8) +
+  labs(title = "Giornate atipiche individuate dal MS-plot",
+       subtitle = paste("Numero di outlier:", length(outlier_ms)),
+       x = "Ora del giorno", y = "Noleggi") +
+  theme_minimal()
+```
+
+# Analisi delle componenti principali funzionali
+
+La FPCA estende il PCA classico al caso funzionale. Ogni curva viene approssimata come
+
+$$x_i(t) \approx \mu(t) + \sum_{k} f_{ik}\,\xi_k(t),$$
+
+dove le funzioni proprie (armonici) $\xi_k(t)$ sono ortonormali e risolvono l'equazione $\int_T C(s, t)\,\xi_k(s)\,ds = \lambda_k\,\xi_k(t)$ per l'operatore di covarianza. Ogni autovalore $\lambda_k$ è la varianza spiegata dal rispettivo armonico. I punteggi $f_{ik} = \int_T (x_i(t) - \mu(t))\,\xi_k(t)\,dt$ indicano quanto ogni giornata presenta la forma di variazione descritta da $\xi_k$. Si calcolano i primi quattro armonici e si valuta la percentuale di variabilità spiegata.
+
+```{r}
+pca_bici <- pca.fd(fdobj = curve_fd, nharm = 4, center = TRUE)
+
+varianza_explicada <- round(pca_bici$varprop * 100, 2)
+data.frame(                                              # [NON LEZIONI] tabella invece dei singoli print della lezione
+  Componente = paste0("PC", 1:4),
+  Varianza   = varianza_explicada,
+  Cumulata   = cumsum(varianza_explicada)
+)
+```
+
+## Armonici funzionali
+
+Ogni armonico $\xi_k(t)$ descrive una forma di variazione rispetto alla media. Un armonico con segno costante indica una variazione di livello (le giornate sono più alte o più basse in tutte le ore). Un armonico che cambia segno indica un contrasto tra fasce orarie (alcune ore sopra la media e altre sotto nella stessa giornata).
+
+```{r}
+par(mfrow = c(2, 2), mar = c(4, 4, 3, 1))
+colori_pc <- c("red", "blue", "darkgreen", "purple")
+for (k in 1:4) {
+  plot(pca_bici$harmonics[k], main = paste0("Armonico ", k, " (", varianza_explicada[k], "%)"),
+       xlab = "Ora del giorno", ylab = "Variazione", col = colori_pc[k], lwd = 2)
+  abline(h = 0, lty = 2)
+}
+par(mfrow = c(1, 1))
+```
+
+## Interpretazione delle componenti: media ± armonico
+
+Per interpretare le componenti in modo più diretto, si rappresenta la media funzionale perturbata da ciascun armonico, $\hat{\mu}(t) \pm \sqrt{\lambda_k}\,\xi_k(t)$. Le curve risultanti mostrano come appare una giornata con punteggio alto (+) o basso (−) sulla componente $k$, nelle stesse unità dei dati.
+
+```{r}
+
+```
+
+## Punteggi delle giornate sulle prime componenti
+
+Ogni giornata è rappresentata dai suoi punteggi sulle prime due componenti. Il colore indica la stagione e il simbolo il tipo di giornata (feriale o weekend), mentre le giornate atipiche individuate dal MS-plot sono evidenziate. Se si formano gruppi distinti in corrispondenza di queste variabili, l'interpretazione degli armonici è confermata.
+
+```{r}
+scores <- as.data.frame(pca_bici$scores[, 1:2])
+colnames(scores) <- c("PC1", "PC2")
+scores$Temporada <- factor(metadatos$Temporada,                       # [NON LEZIONI] colore per stagione
+                           levels = c("Winter", "Spring", "Summer", "Autumn"))
+scores$Tipo      <- ifelse(metadatos$Fin_de_semana, "Weekend", "Feriale")  # [NON LEZIONI] simbolo per tipo di giornata
+scores$Outlier   <- seq_len(n_curves) %in% outlier_ms                 # [NON LEZIONI] evidenzia gli outlier
+
+ggplot(scores, aes(x = PC1, y = PC2, color = Temporada, shape = Tipo)) +
+  geom_point(size = 2, alpha = 0.8) +
+  geom_point(data = subset(scores, Outlier), color = "black", shape = 1, size = 4) +
+  geom_hline(yintercept = 0, linetype = 2) +
+  geom_vline(xintercept = 0, linetype = 2) +
+  labs(title = "Punteggi delle giornate sulle prime due componenti",
+       x = paste0("PC1 (", varianza_explicada[1], "%)"),
+       y = paste0("PC2 (", varianza_explicada[2], "%)"),
+       caption = "Cerchi neri: outlier individuati dal MS-plot") +
+  theme_minimal()
+```
+
+## Rotazione varimax
+
+Gli armonici della FPCA massimizzano la varianza spiegata, ma possono combinare più effetti ed essere difficili da interpretare. La rotazione varimax ruota gli armonici mantenendo la varianza totale spiegata, in modo che ciascuno si concentri su fasce orarie più specifiche.
+
+```{r}
+pca_varimax <- varmx.pca.fd(pca_bici)                    # [NON LEZIONI] rotazione varimax degli armonici
+
+par(mfrow = c(2, 2), mar = c(4, 4, 3, 1))
+for (k in 1:4) {
+  plot(pca_varimax$harmonics[k],
+       main = paste0("Armonico ruotato ", k, " (", round(pca_varimax$varprop[k] * 100, 2), "%)"),
+       xlab = "Ora del giorno", ylab = "Variazione", col = colori_pc[k], lwd = 2)
+  abline(h = 0, lty = 2)
+}
+par(mfrow = c(1, 1))
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
