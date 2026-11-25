@@ -33,7 +33,7 @@ $$F(x_1, x_2, x_3, x_4) = C\bigl(F_1(x_1), F_2(x_2), F_3(x_3), F_4(x_4)\bigr).$$
 Esto permite separar el estudio del comportamiento individual de cada variable (distribuciones marginales) del análisis de la estructura de dependencia que las conecta (cópula).
 
 ```{r}
-datos <- read.csv("winequality-red.csv", sep = ";")
+datos <- read.csv("../data/winequality-red.csv", sep = ";")
 
 alcohol <- datos$alcohol
 densidad <- datos$density
@@ -149,9 +149,9 @@ Ajustamos una estructura R-Vine mediante `RVineStructureSelect`, que implementa 
 
 El resumen `summary(adjuste.vine)` y los gráficos de los tres árboles muestran la descomposición obtenida:
 
-- **Árbol $T_1$ (sin condicionar):** conecta las tres parejas con mayor dependencia directa formando la cadena lineal `alcohol` ($1$) — `densidad` ($2$) — `acidez` ($3$) — `ph` ($4$). Como el primer árbol es una cadena, en dimensión $d = 4$ la R-Vine seleccionada es una **D-Vine**. Las familias elegidas son la cópula $t$ de Student para `acidez`–`ph` (`4,3`) y para `acidez`–`densidad` (`3,2`, capturando dependencia simétrica en ambas colas), y la cópula de Frank para `densidad`–`alcohol` (`2,1`).
-- **Árbol $T_2$ (condicionado a una variable):** modela la relación entre `densidad` y `ph` condicionada a `acidez` (`4,2;3`) mediante una cópula de Gumbel (dependencia en cola superior), y la relación entre `alcohol` y `acidez` condicionada a `densidad` (`3,1;2`) mediante una cópula de Joe (dependencia en cola superior).
-- **Árbol $T_3$ (condicionado a dos variables):** modela la dependencia residual entre `alcohol` y `ph` condicionada conjuntamente a `densidad` y `acidez` (`4,1;3,2`) mediante una cópula de Frank.
+- **Árbol** $T_1$ (sin condicionar): conecta las tres parejas con mayor dependencia directa formando la cadena lineal `alcohol` ($1$) — `densidad` ($2$) — `acidez` ($3$) — `ph` ($4$). Como el primer árbol es una cadena, en dimensión $d = 4$ la R-Vine seleccionada es una **D-Vine**. Las familias elegidas son la cópula $t$ de Student para `acidez`–`ph` (`4,3`) y para `acidez`–`densidad` (`3,2`, capturando dependencia simétrica en ambas colas), y la cópula de Frank para `densidad`–`alcohol` (`2,1`).
+- **Árbol** $T_2$ (condicionado a una variable): modela la relación entre `densidad` y `ph` condicionada a `acidez` (`4,2;3`) mediante una cópula de Gumbel (dependencia en cola superior), y la relación entre `alcohol` y `acidez` condicionada a `densidad` (`3,1;2`) mediante una cópula de Joe (dependencia en cola superior).
+- **Árbol** $T_3$ (condicionado a dos variables): modela la dependencia residual entre `alcohol` y `ph` condicionada conjuntamente a `densidad` y `acidez` (`4,1;3,2`) mediante una cópula de Frank.
 
 ```{r}
 adjuste.cvine <- RVineStructureSelect(
@@ -327,7 +327,7 @@ resultados_den <- data.frame(
 resultados_den[order(resultados_den$BIC), ]
 ```
 
-Tanto el criterio AIC como el BIC seleccionan la **$t$ de Student estandarizada** para `densidad` frente a la distribución Normal.
+Tanto el criterio AIC como el BIC seleccionan la $t$ de Student estandarizada para `densidad` frente a la distribución Normal.
 
 ```{r}
 gof_t_den <- gofstat(fit_t_den)
@@ -455,7 +455,7 @@ resultados_ph <- data.frame(
 resultados_ph[order(resultados_ph$BIC), ]
 ```
 
-Tanto el criterio AIC como el BIC seleccionan la **$t$ de Student estandarizada** como modelo marginal para `ph`.
+Tanto el criterio AIC como el BIC seleccionan la $t$ de Student estandarizada como modelo marginal para `ph`.
 
 ```{r}
 gof_t_ph <- gofstat(fit_t_ph)
@@ -600,6 +600,6 @@ Del mismo modo, la comparación en la misma escala para el par `acidez`–`ph` m
 
 # Conclusiones
 
-1. **Ajuste de las distribuciones marginales:** Ninguna de las cuatro variables fisicoquímicas sigue una distribución Normal. De acuerdo con los criterios AIC y BIC y los gráficos Q-Q y P-P, las variables estrictamente positivas y con marcada asimetría derecha (`alcohol` y `acidez`) quedan mejor descritas por la **distribución Lognormal**, mientras que las variables simétricas con colas pesadas (`densidad` y `ph`) se modelizan de forma óptima mediante la **distribución $t$ de Student estandarizada**.
-2. **Modelización conjunta mediante cópulas Vine:** El algoritmo de Dißmann (`RVineStructureSelect`) selecciona en el primer árbol $T_1$ la cadena lineal `alcohol` — `densidad` — `acidez` — `ph`, dando lugar a una estructura **D-Vine** que combina cópulas $t$ de Student, Frank, Gumbel y Joe. Este modelo supera ampliamente en AIC y BIC tanto a las extensiones multivariantes clásicas (cópulas Gaussiana y $t$ de Student de dimensión $4$) como a la estructura en estrella C-Vine.
-3. **Interpretación y simulación:** La estructura D-Vine refleja que la densidad (asociada negativamente con el alcohol y positivamente con la acidez fija) y la acidez fija (asociada negativamente con el pH) actúan como variables puente en la dependencia fisicoquímica del vino tinto. Las simulaciones conjuntas obtenidas mediante `RVineSim` y las funciones cuantiles marginales reproducen fielmente tanto el comportamiento individual de cada variable como las medidas de concordancia del sistema.
+1.  **Ajuste de las distribuciones marginales:** Ninguna de las cuatro variables fisicoquímicas sigue una distribución Normal. De acuerdo con los criterios AIC y BIC y los gráficos Q-Q y P-P, las variables estrictamente positivas y con marcada asimetría derecha (`alcohol` y `acidez`) quedan mejor descritas por la **distribución Lognormal**, mientras que las variables simétricas con colas pesadas (`densidad` y `ph`) se modelizan de forma óptima mediante la **distribución** $t$ de Student estandarizada.
+2.  **Modelización conjunta mediante cópulas Vine:** El algoritmo de Dißmann (`RVineStructureSelect`) selecciona en el primer árbol $T_1$ la cadena lineal `alcohol` — `densidad` — `acidez` — `ph`, dando lugar a una estructura **D-Vine** que combina cópulas $t$ de Student, Frank, Gumbel y Joe. Este modelo supera ampliamente en AIC y BIC tanto a las extensiones multivariantes clásicas (cópulas Gaussiana y $t$ de Student de dimensión $4$) como a la estructura en estrella C-Vine.
+3.  **Interpretación y simulación:** La estructura D-Vine refleja que la densidad (asociada negativamente con el alcohol y positivamente con la acidez fija) y la acidez fija (asociada negativamente con el pH) actúan como variables puente en la dependencia fisicoquímica del vino tinto. Las simulaciones conjuntas obtenidas mediante `RVineSim` y las funciones cuantiles marginales reproducen fielmente tanto el comportamiento individual de cada variable como las medidas de concordancia del sistema.
