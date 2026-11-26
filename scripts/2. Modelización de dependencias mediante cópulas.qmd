@@ -1,0 +1,1097 @@
+---
+title: "Proyecto: Modelización de datos multidimensionales mediante cópulas vine"
+subtitle: "Caso 1 · Wine Quality (vino tinto)"
+author: "Michele Sciarra (Caso 1) · Marco Sotgiu (Caso 2) · Luca Mutzette (datos, marginales y revisión)"
+date: today
+lang: es
+format:
+  html:
+    toc: true
+    toc-location: left
+    number-sections: true
+    code-fold: false
+    embed-resources: true
+    theme: cerulean
+    df-print: kable
+    fig-align: center
+  pdf:
+    toc: true
+    number-sections: true
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+::: {.callout-important title="Estado de revisión · no entregar sin validación"}
+Se ha reorganizado el código y se han integrado las familias marginales candidatas. **Las estimaciones y la estructura vine de este documento deben recalcularse y revisarse en R con el archivo limpio (1.359 observaciones).** El render completo y las conclusiones sobre la cópula no están todavía certificados. Los comentarios `PENDIENTE MICHELE` en el fuente y la guía separada indican lo que falta.
+:::
+
+# Configuración del análisis
+
+Se cargan una sola vez las bibliotecas y se define una función gráfica compartida para evitar repetir el mismo código en las cuatro marginales.
+
+| Biblioteca | Función en este trabajo |
+|:---|:---|
+| `copula` | Transformación a pseudo-observaciones y ajuste de cópulas multivariantes gaussianas y t. |
+| `VineCopula` | Selección, estimación, diagnóstico y simulación de cópulas R-Vine / C-Vine. |
+| `fitdistrplus` | Ajuste paramétrico por máxima verosimilitud, AIC/BIC y gráficos de diagnóstico. |
+| `fGarch` | Distribución t de Student estandarizada (`dstd`, `pstd`, `qstd`). |
+| `flexsurv` | Distribución Gamma generalizada (`dgengamma`, `pgengamma`, `qgengamma`). |
+| `sn` | Distribución Normal asimétrica (`dsn`, `psn`, `qsn`). |
+| `knitr` | Presentación de tablas en el documento (se usa mediante `knitr::kable`). |
+
+```{r}
+#| label: setup
+
+# Bibliotecas estadísticas: instalarlas antes si faltan en el ordenador.
+library(copula)
+library(VineCopula)
+library(fitdistrplus)
+library(fGarch)
+library(flexsurv)
+library(sn)
+
+# Función común para los cuatro diagnósticos de cualquier marginal.
+# Cada llamada recibe el objeto ajustado, el nombre del modelo y el eje X.
+grafico_marginal <- function(ajuste, nombre, etiqueta_x, breaks = 50) {
+  configuracion <- par(mfrow = c(2, 2),
+                       mar = c(4.5, 4.5, 3.5, 1.5), bg = "white")
+  on.exit(par(configuracion))
+
+  # Comparación entre histograma empírico y densidad del modelo.
+  denscomp(ajuste, breaks = breaks,
+           datacol = adjustcolor("steelblue4", alpha.f = 0.7),
+           fitcol = "firebrick3", fitlwd = 2.5,
+           addlegend = FALSE, main = paste("Densidad —", nombre),
+           xlab = etiqueta_x)
+
+  # Distribución acumulada: curva empírica frente a teórica.
+  cdfcomp(ajuste, datacol = "steelblue4", fitcol = "firebrick3",
+          fitlwd = 2.5, addlegend = FALSE,
+          main = paste("Distribución acumulada —", nombre),
+          xlab = etiqueta_x)
+
+  # Q-Q: desviaciones de la diagonal indican diferencias entre cuantiles.
+  qqcomp(ajuste, fitcol = "steelblue4", fitpch = 16,
+         line01col = "firebrick3", line01lty = 2,
+         addlegend = FALSE, main = paste("Q-Q plot —", nombre))
+
+  # P-P: compara probabilidades acumuladas empíricas y teóricas.
+  ppcomp(ajuste, fitcol = "steelblue4", fitpch = 16,
+         line01col = "firebrick3", line01lty = 2,
+         addlegend = FALSE, main = paste("P-P plot —", nombre))
+}
+
+# Funciones auxiliares pequeñas para comparar modelos y sus parámetros.
+tabla_modelos <- function(modelos) {
+  tab <- data.frame(
+    Distribucion = names(modelos),
+    AIC = vapply(modelos, function(m) m$aic, numeric(1)),
+    BIC = vapply(modelos, function(m) m$bic, numeric(1)),
+    Convergencia = vapply(modelos, function(m) m$convergence, numeric(1))
+  )
+  tab[order(tab$BIC), , drop = FALSE]
+}
+
+resumir_parametros <- function(ajuste) {
+  paste(sprintf("%s = %.4f", names(ajuste$estimate),
+                as.numeric(ajuste$estimate)), collapse = "; ")
+}
+```
+
+# Introducción y carga de datos
+
+El objetivo del Caso 1 es modelizar la distribución conjunta de cuatro características fisicoquímicas del vino tinto (`alcohol`, `density`, `fixed.acidity` y `pH`) mediante cópulas vine. Según el teorema de Sklar, para distribuciones marginales continuas, la distribución conjunta puede descomponerse en una cópula que describe la dependencia y cuatro marginales que describen cada variable:
+
+$$F(x_1,x_2,x_3,x_4)=C(F_1(x_1),F_2(x_2),F_3(x_3),F_4(x_4)).$$
+
+**Preprocesamiento:** el conjunto original `winequality-red.csv` tiene 1.599 filas; se eliminaron 240 filas duplicadas **comparando las doce columnas originales**. El análisis trabaja con las 1.359 filas del archivo limpio. No se eliminan de nuevo filas por coincidencias en solo las cuatro variables seleccionadas.
+
+```{r}
+#| label: carga-datos-vino
+
+# El Quarto puede ejecutarse desde scripts/, desde la raíz del proyecto
+# o junto al CSV limpio. Se utiliza el primer archivo existente.
+rutas <- c("../data/winequality-red-clean.csv",
+           "data/winequality-red-clean.csv",
+           "winequality-red-clean.csv")
+archivos_disponibles <- rutas[file.exists(rutas)]
+if (length(archivos_disponibles) == 0) {
+  stop("No se encuentra winequality-red-clean.csv. Revise el directorio de ejecución de Quarto.")
+}
+datos <- read.csv(archivos_disponibles[1], sep = ";", check.names = TRUE)
+
+# Validaciones sobre el conjunto completo ANTES de seleccionar variables.
+stopifnot(nrow(datos) == 1359, ncol(datos) == 12,
+          !anyNA(datos), sum(duplicated(datos)) == 0)
+
+# Las columnas y su orden se mantienen en todo el estudio.
+alcohol <- datos$alcohol
+densidad <- datos$density
+acidez <- datos$fixed.acidity
+ph <- datos$pH
+
+datos.vino <- cbind(alcohol = alcohol, densidad = densidad,
+                    acidez = acidez, ph = ph)
+stopifnot(ncol(datos.vino) == 4, all(is.finite(datos.vino)))
+
+# Se transforma la densidad para estimar mejor sus parámetros marginales.
+# La comparación de cópulas se mantiene en g/cm³, sin modificar sus rangos.
+densidad.kg <- densidad * 1000
+
+summary(datos.vino)
+cat("Observaciones analizadas:", nrow(datos.vino), "\n")
+cat("Valores distintos por variable:\n")
+print(apply(datos.vino, 2, function(x) length(unique(x))))
+```
+
+La muestra utilizada contiene **`1359` observaciones** completas. Sus variables tienen escalas distintas, por lo que utilizaremos rangos para estimar las cópulas y, de forma separada, distribuciones paramétricas para las marginales. Los valores repetidos (*ties*) son esperables porque las medidas se registran con precisión limitada.
+
+```{r}
+#| label: fig-matriz-observadas
+#| fig-width: 10
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Asociación exploratoria en las unidades de medida originales.
+pairs(datos.vino,
+      labels = c("Alcohol", "Densidad", "Acidez fija", "pH"),
+      pch = 16, cex = 0.45,
+      col = adjustcolor("steelblue4", alpha.f = 0.18),
+      cex.labels = 1.35,
+      main = "Relaciones entre las variables fisicoquímicas")
+```
+
+Los diagramas de dispersión permiten explorar tendencias entre parejas. La intensidad y el signo de esas asociaciones se cuantifican a continuación; una acumulación visual en las esquinas **no prueba por sí misma dependencia en las colas**.
+
+# Medidas de concordancia y pseudo-observaciones
+
+## Tau de Kendall y rho de Spearman
+
+Se calculan ambas medidas para comprobar la consistencia del signo de las asociaciones. Se utiliza **Kendall** como medida principal porque se basa en parejas concordantes y discordantes, es invariante frente a transformaciones estrictamente crecientes y está directamente relacionada con la selección de árboles de las cópulas vine.
+
+```{r}
+#| label: concordancia-vino
+
+# Ambas matrices se recalculan sobre las 1.359 observaciones limpias.
+tau_obs <- cor(datos.vino, method = "kendall")
+rho_obs <- cor(datos.vino, method = "spearman")
+cat("Tau de Kendall:\n")
+print(round(tau_obs, 3))
+cat("Rho de Spearman:\n")
+print(round(rho_obs, 3))
+
+# Tabla por parejas: evita copiar coeficientes de la versión anterior.
+indices <- combn(colnames(datos.vino), 2)
+tabla_concordancia <- data.frame(
+  Pareja = apply(indices, 2, paste, collapse = " – "),
+  Kendall = vapply(seq_len(ncol(indices)), function(k)
+    tau_obs[indices[1, k], indices[2, k]], numeric(1)),
+  Spearman = vapply(seq_len(ncol(indices)), function(k)
+    rho_obs[indices[1, k], indices[2, k]], numeric(1))
+)
+knitr::kable(tabla_concordancia, digits = 3,
+             caption = "Medidas de asociación para las seis parejas")
+```
+
+Las parejas con mayor asociación absoluta según Kendall son **acidez–pH**, **densidad–acidez** y **alcohol–densidad**. Sus signos son respectivamente negativo, positivo y negativo.
+
+La familia bivariante Farlie–Gumbel–Morgenstern tiene un límite teórico $|\tau|\le 2/9$: no puede representar parejas cuya concordancia observada lo supere ampliamente. **Esto no permite descartarla de manera universal para todas las parejas**, especialmente para asociaciones débiles o condicionales.
+
+## Transformación a la escala de la cópula
+
+Las pseudo-observaciones se obtienen a partir de rangos:
+
+$$\widehat u_{ij}=\frac{R_{ij}}{n+1},\qquad i=1,\ldots,n,\ j=1,\ldots,4.$$
+
+Se utiliza `ties.method = "average"` porque las medidas redondeadas contienen valores repetidos. Bajo continuidad ideal no habría empates, pero aquí hay que reconocerlos al interpretar los contrastes.
+
+```{r}
+#| label: fig-pseudo-observaciones
+#| fig-width: 10
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# pobs() transforma cada columna a (0,1) conservando el orden relativo.
+pseudo.observaciones <- pobs(as.matrix(datos.vino),
+                             ties.method = "average")
+colnames(pseudo.observaciones) <- colnames(datos.vino)
+stopifnot(all(pseudo.observaciones > 0 & pseudo.observaciones < 1))
+
+pairs(pseudo.observaciones,
+      labels = c("Alcohol", "Densidad", "Acidez fija", "pH"),
+      pch = 16, cex = 0.5,
+      col = adjustcolor("steelblue4", alpha.f = 0.20),
+      cex.labels = 1.4, gap = 0.5,
+      main = "Matriz de dispersión de las pseudo-observaciones")
+```
+
+La matriz de dispersión de las pseudo-observaciones permite analizar visualmente la estructura de dependencia entre las cuatro variables, eliminando el efecto de sus diferentes escalas de medida.
+
+Se observan tres relaciones especialmente relevantes: una asociación negativa entre el alcohol y la densidad, una asociación positiva entre la densidad y la acidez fija, y una asociación negativa más pronunciada entre la acidez fija y el pH. Estas tendencias son coherentes con los coeficientes de correlación de Kendall obtenidos anteriormente.
+
+Por otro lado, las relaciones entre el alcohol y la acidez fija, el alcohol y el pH, y la densidad y el pH presentan asociaciones más débiles y una mayor dispersión.
+
+También se observan alineaciones horizontales y verticales de puntos, debidas a la presencia de valores repetidos (*ties*) en las mediciones originales. Estos valores se han tratado mediante rangos promedio al calcular las pseudo-observaciones.
+
+En conjunto, el gráfico evidencia una estructura de dependencia heterogénea, con relaciones de distinta intensidad y signo. Esto motiva el uso de cópulas vine, que permiten representar la dependencia multivariante mediante diferentes familias de cópulas bivariadas. No obstante, la presencia de dependencia en las colas y la adecuación de cada familia deberán evaluarse mediante análisis adicionales.
+
+```{r}
+#| label: fig-originales-vs-pseudo-observaciones
+#| fig-width: 12
+#| fig-height: 5.5
+#| fig-dpi: 150
+#| fig-align: center
+
+# Mismo par de variables antes y después de transformar a rangos.
+op <- par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3.5, 1.5), bg = "white")
+plot(densidad, acidez, pch = 16, cex = 0.65,
+     col = adjustcolor("steelblue4", alpha.f = 0.25),
+     xlab = "Densidad (g/cm³)", ylab = "Acidez fija (g/dm³)",
+     main = "Observaciones originales",
+     panel.first = grid(col = "gray90", lty = "dotted"))
+plot(pseudo.observaciones[, "densidad"],
+     pseudo.observaciones[, "acidez"],
+     pch = 16, cex = 0.65, asp = 1,
+     col = adjustcolor("steelblue4", alpha.f = 0.25),
+     xlim = c(0, 1), ylim = c(0, 1),
+     xlab = "Rango de densidad", ylab = "Rango de acidez fija",
+     main = "Pseudo-observaciones",
+     panel.first = grid(col = "gray90", lty = "dotted"))
+par(op)
+```
+
+El gráfico de la derecha representa **las mismas observaciones** en coordenadas de rangos y conserva la concordancia relativa. La transformación no hace que las variables sean independientes: solo elimina sus unidades originales para estudiar la cópula.
+
+# Modelización de la dependencia mediante cópulas vine
+
+## Metodología para la modelización de la dependencia
+
+El objetivo de esta sección es identificar un modelo de cópula capaz de representar adecuadamente la estructura de dependencia entre las cuatro variables fisicoquímicas seleccionadas: alcohol, densidad, acidez fija y pH.
+
+A diferencia del análisis marginal, que estudia la distribución de cada variable por separado, las cópulas permiten modelizar las relaciones entre ellas independientemente de sus distribuciones marginales.
+
+Para ello, se utilizarán las pseudo-observaciones obtenidas previamente a partir de los rangos de las 1.359 observaciones del conjunto de datos depurado.
+
+El procedimiento de modelización seguirá las siguientes etapas:
+
+1.  **Análisis preliminar de la dependencia.** Se examinan los coeficientes de Kendall y los gráficos de las pseudo-observaciones para identificar las asociaciones más relevantes, su intensidad y su signo. Esta información permite orientar la selección de los modelos candidatos.
+
+2.  **Análisis de cópulas bivariantes.** Se estudia una pareja representativa, como acidez fija y pH, para ilustrar el procedimiento de selección de una familia de cópula. Se consideran varias familias compatibles con las características observadas, se estiman sus parámetros y se comparan mediante AIC y BIC. Este análisis facilita la comprensión de la posterior construcción de las cópulas vine.
+
+3.  **Estimación de cópulas multivariantes de referencia.** Se ajustan una cópula gaussiana y una cópula t de Student de dimensión cuatro. La primera permite representar una estructura de dependencia basada en correlaciones, mientras que la segunda puede incorporar dependencia asintótica en las colas. Ambas se utilizan como referencias para evaluar modelos más flexibles.
+
+4.  **Construcción de las cópulas R-Vine y C-Vine.** Se estiman dos estructuras vine. La R-Vine permite seleccionar una estructura flexible de conexiones, mientras que la C-Vine organiza las dependencias alrededor de variables raíz. Para cada enlace se selecciona una familia de cópula bivariante entre las candidatas establecidas, aplicando criterios de selección definidos previamente.
+
+5.  **Análisis e interpretación de los árboles.** Se estudian los tres árboles de cada estructura vine. Se identifican las variables conectadas, las dependencias condicionadas, las familias seleccionadas y sus parámetros. El objetivo es comprender qué relaciones representa el modelo y cómo se organiza la dependencia multivariante.
+
+6.  **Comparación y selección del modelo.** Se comparan las cópulas gaussiana, t de Student, R-Vine y C-Vine mediante los criterios AIC y BIC. Estos criterios permiten evaluar el equilibrio entre la calidad relativa del ajuste y la complejidad del modelo. La selección debe justificarse a partir de los resultados obtenidos, sin asumir previamente que una estructura vine sea necesariamente superior.
+
+7.  **Diagnóstico de bondad de ajuste.** Se evalúa la adecuación del modelo seleccionado mediante un contraste de bondad de ajuste. Se formula la hipótesis nula, se interpreta el estadístico y su p-valor y se identifican posibles limitaciones. Si el contraste rechaza el modelo, se revisan las hipótesis, las estimaciones y las alternativas justificadas, evitando seleccionar modelos únicamente para obtener un p-valor no significativo.
+
+Finalmente, una vez seleccionado y evaluado el modelo de dependencia, se utilizará junto con las distribuciones marginales estimadas para realizar una simulación conjunta. La calidad de esta simulación se estudiará mediante la comparación entre las características observadas y simuladas, tanto marginales como de dependencia.
+
+Este procedimiento permite justificar las decisiones metodológicas de forma progresiva, en lugar de limitarse a aplicar automáticamente los algoritmos de estimación.
+
+Una cópula vine construye la dependencia multivariante a partir de **cópulas bivariantes**, algunas condicionadas a otras variables. A diferencia de imponer una sola familia para toda la estructura, permite elegir familias distintas en diferentes enlaces. En este estudio $d=4$ significa que se modelizan cuatro variables; una vine completa de dimensión cuatro tiene tres árboles y seis enlaces bivariantes.
+
+Las cópulas **gaussiana** y **t de Student multivariantes** se ajustan como modelos de referencia. Después se comparan una **R-Vine** de estructura flexible y una **C-Vine** con estructura jerárquica centrada en variables raíz.
+
+## Cópulas multivariantes de referencia ($d=4$)
+
+```{r}
+#| label: ajustes-copulas-multivariantes
+
+# Dispersión "un": matriz de correlaciones sin patrón predefinido.
+# "mpl": máxima pseudo-verosimilitud sobre los rangos.
+cop_gauss <- normalCopula(dim = ncol(datos.vino), dispstr = "un")
+fit_gauss <- fitCopula(cop_gauss, data = pseudo.observaciones,
+                      method = "mpl")
+summary(fit_gauss)
+
+cop_t <- tCopula(dim = ncol(datos.vino), dispstr = "un")
+fit_t <- fitCopula(cop_t, data = pseudo.observaciones,
+                  method = "mpl")
+summary(fit_t)
+```
+
+La cópula gaussiana no presenta dependencia de cola asintótica distinta de cero cuando las correlaciones son menores que uno en valor absoluto; la cópula t multivariante puede representarla, pero comparte un mismo parámetro de grados de libertad entre sus parejas. **No copiar valores estimados anteriores**: las salidas mostradas corresponden a la ejecución actual.
+
+## Selección de la R-Vine y la C-Vine
+
+El algoritmo secuencial selecciona los enlaces de los árboles principalmente mediante $|\tau|$ de Kendall (`treecrit = "tau"`) y la familia de cada enlace según BIC (`selectioncrit = "BIC"`). Se limitan las familias base a códigos `1:6` (Gaussiana, Student-t, Clayton, Gumbel, Frank y Joe); sus rotaciones permiten representar determinados signos de dependencia. Esta es una **restricción metodológica deliberada**, no una exploración de todas las familias posibles.
+
+```{r}
+#| label: ajuste-rvine
+
+# R-Vine: la forma de los árboles se selecciona a partir de los datos.
+adjuste.vine <- RVineStructureSelect(
+  data = pseudo.observaciones,
+  familyset = 1:6,
+  type = "RVine",
+  treecrit = "tau",
+  selectioncrit = "BIC",
+  rotations = TRUE
+)
+summary(adjuste.vine)
+
+# Matrices que permiten a Michele interpretar el resultado real.
+cat("Matriz de estructura R-Vine:\n")
+print(adjuste.vine$Matrix)
+cat("Códigos de las familias bivariantes:\n")
+print(adjuste.vine$family)
+cat("Primer parámetro de las cópulas bivariantes:\n")
+print(round(adjuste.vine$par, 3))
+cat("Segundo parámetro (cuando corresponde):\n")
+print(round(adjuste.vine$par2, 3))
+```
+
+```{r}
+#| label: fig-arboles-rvine
+#| fig-width: 9
+#| fig-height: 7
+#| fig-dpi: 150
+#| fig-align: center
+
+# Tres árboles: el primero contiene enlaces directos;
+# los posteriores, enlaces de dependencia condicionada.
+plot(adjuste.vine, tree = 1)
+plot(adjuste.vine, tree = 2)
+plot(adjuste.vine, tree = 3)
+```
+
+<!-- PENDIENTE MICHELE (R-VINE): Tras ejecutar el Quarto, leer `summary(adjuste.vine)` y las matrices. Identificar los tres enlaces de T1, dos de T2 y uno de T3; especificar variables condicionadas y familias realmente seleccionadas. NO conservar sin comprobar la descripción antigua de Frank/Gumbel/Joe/t ni llamar D-Vine a la R-Vine sin validar su estructura. -->
+
+**Interpretación pendiente de confirmar:** en el primer árbol se representan las asociaciones directas y en los siguientes las asociaciones condicionadas. La estructura y las familias específicas deben describirse utilizando los resultados impresos en este mismo documento.
+
+```{r}
+#| label: ajuste-cvine
+
+# C-Vine: estructura con una variable raíz predominante en cada nivel.
+adjuste.cvine <- RVineStructureSelect(
+  data = pseudo.observaciones,
+  familyset = 1:6,
+  type = "CVine",
+  treecrit = "tau",
+  selectioncrit = "BIC",
+  rotations = TRUE
+)
+summary(adjuste.cvine)
+print(adjuste.cvine$Matrix)
+print(adjuste.cvine$family)
+```
+
+```{r}
+#| label: fig-arboles-cvine
+#| fig-width: 9
+#| fig-height: 7
+#| fig-dpi: 150
+#| fig-align: center
+
+# Una figura por árbol; interpretar la raíz solo a partir del resultado.
+plot(adjuste.cvine, tree = 1)
+plot(adjuste.cvine, tree = 2)
+plot(adjuste.cvine, tree = 3)
+```
+
+<!-- PENDIENTE MICHELE (C-VINE): Leer la estructura efectiva y explicar cuál es la variable raíz en cada árbol. No afirmar que la raíz es acidez sin confirmarlo en la nueva ejecución. -->
+
+## Comparación de cópulas multivariantes
+
+```{r}
+#| label: comparacion-copulas
+
+# Todos los ajustes emplean las mismas pseudo-observaciones.
+comparacion_copulas <- data.frame(
+  Modelo = c("Gaussiana 4D", "Student-t 4D", "C-Vine", "R-Vine"),
+  AIC = c(AIC(fit_gauss), AIC(fit_t),
+          adjuste.cvine$AIC, adjuste.vine$AIC),
+  BIC = c(BIC(fit_gauss), BIC(fit_t),
+          adjuste.cvine$BIC, adjuste.vine$BIC)
+)
+comparacion_copulas <- comparacion_copulas[
+  order(comparacion_copulas$BIC), , drop = FALSE
+]
+knitr::kable(comparacion_copulas, digits = 2,
+             caption = "Comparación de modelos de dependencia")
+```
+
+El BIC favorece **`r comparacion_copulas$Modelo[1]`** entre estos cuatro modelos ajustados. Los criterios informativos comparan modelos, pero **no garantizan que el ganador represente adecuadamente los datos**; para eso se añade un diagnóstico de bondad de ajuste.
+
+<!-- PENDIENTE MICHELE (AIC/BIC): Comprobar la tabla tras la deduplicación; explicar si AIC y BIC coinciden y qué implica la penalización por parámetros. Evitar la frase fija «la R-Vine es una D-Vine» sin confirmar estructura. Si la R-Vine no es la elegida, justificar por qué se la usa para simular o cambiar consistentemente a la mejor validada. -->
+
+## Diagnóstico de bondad de ajuste de la R-Vine
+
+Se utiliza el proceso de cópula empírica (`ECP`) con estadístico de Cramér–von Mises (`CvM`) y $B=200$ replicaciones bootstrap. Las pseudo-observaciones incluyen empates, lo que debe señalarse como una limitación potencial para una inferencia pensada idealmente para datos continuos.
+
+```{r}
+#| label: gof-rvine
+
+# Prueba de bondad de ajuste de la estructura R-Vine que se acaba de estimar.
+# B = 200 replicaciones: suficiente para un primer análisis, no para
+# una precisión muy alta de p-valores extremos.
+set.seed(123)
+test_vine <- RVineGofTest(
+  data = pseudo.observaciones,
+  RVM = adjuste.vine,
+  method = "ECP",
+  statistic = "CvM",
+  B = 200
+)
+print(test_vine)
+```
+
+<!-- PENDIENTE MICHELE (GOF): Escribir estadístico y p-valor EXACTOS del resultado anterior. Si p<0,05 se rechaza H0; si p>=0,05 no se rechaza, pero no se prueba que la cópula sea verdadera. Si falla: revisar convergencia, familia/árboles, empates y condiciones del bootstrap; después justificar alternativas, sin probar modelos hasta alcanzar p>0,05. -->
+
+**Lectura del contraste:** $H_0$ establece que la cópula ajustada pertenece a la familia postulada. El resultado debe interpretarse a partir del p-valor impreso y de las hipótesis de la prueba, no a partir del BIC por sí solo.
+
+# Modelización de las distribuciones marginales
+
+## Metodología común
+
+Para cada una de las cuatro variables se sigue el mismo orden:
+
+1.  **Histograma:** examinar soporte, simetría, asimetría, concentración y colas.
+2.  **Familias candidatas:** seleccionar algunas distribuciones plausibles y explicar por qué.
+3.  **Estimación:** ajustar sus parámetros por máxima verosimilitud y comprobar `convergence == 0` y parámetros admisibles.
+4.  **AIC/BIC:** comparar modelos estimados sobre **las mismas observaciones y unidades**; menor valor = mayor preferencia relativa, no prueba de buen ajuste absoluto.
+5.  **Gráficos diagnósticos:** densidad, CDF, Q-Q y P-P, prestando atención a desviaciones sistemáticas y a las colas.
+6.  **GOF:** aplicar el contraste chi-cuadrado después de los gráficos; comprobar las frecuencias esperadas y explicar que el resultado depende de la partición en clases y puede ser sensible a empates.
+7.  **Decisión final:** seleccionar la mejor aproximación razonable, documentar sus limitaciones y guardar parámetros y cuantil para la simulación conjunta.
+
+No se prueban decenas de familias únicamente para encontrar un p-valor superior a 0,05. Se amplía el conjunto de candidatas solo cuando exista un problema diagnóstico claro y una alternativa estadísticamente motivada.
+
+## Marginal 1: Alcohol (`alcohol`)
+
+El alcohol tiene soporte positivo y su histograma puede mostrar asimetría a la derecha. Se comparan **Normal** (referencia simétrica), **Lognormal** y **Gamma** (ambas positivas y flexibles para asimetrías). La selección se basará en varios diagnósticos, no únicamente en el aspecto visual.
+
+```{r}
+#| label: fig-distribucion-alcohol
+#| fig-width: 11
+#| fig-height: 6.5
+#| fig-dpi: 150
+#| fig-align: center
+
+op <- par(mar = c(4.5, 4.5, 3.5, 1.5), bg = "white")
+hist(alcohol, breaks = 50, probability = TRUE,
+     col = adjustcolor("steelblue4", alpha.f = 0.75), border = "white",
+     main = "Distribución del contenido de alcohol",
+     xlab = "Alcohol (% vol.)", ylab = "Densidad de probabilidad",
+     cex.main = 1.2, cex.lab = 1.1)
+par(op)
+```
+
+```{r}
+#| label: ajuste-marginal-alcohol
+
+# Tres estimaciones por máxima verosimilitud.
+stopifnot(all(is.finite(alcohol)), all(alcohol > 0))
+fit_norm_alc <- fitdist(alcohol, "norm")
+fit_lnorm_alc <- fitdist(alcohol, "lnorm")
+fit_gamma_alc <- fitdist(alcohol, "gamma")
+
+modelos_alc <- list(Normal = fit_norm_alc,
+                    Lognormal = fit_lnorm_alc, Gamma = fit_gamma_alc)
+tabla_alc <- tabla_modelos(modelos_alc)
+knitr::kable(tabla_alc, digits = 2,
+             caption = "AIC, BIC y convergencia: alcohol")
+```
+
+El modelo preferido por BIC es **`r tabla_alc$Distribucion[1]`**. Se representan las tres familias para identificar qué mejora y qué zonas todavía se ajustan mal; la coincidencia de los criterios no sustituye la evaluación gráfica.
+
+```{r}
+#| label: fig-ajuste-normal-alcohol
+#| fig-width: 12
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Diagnóstico de la distribución Normal.
+grafico_marginal(fit_norm_alc, "Normal", "Alcohol (% vol.)", breaks = 35)
+```
+
+```{r}
+#| label: fig-ajuste-lognormal-alcohol
+#| fig-width: 12
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Diagnóstico de la distribución Lognormal.
+grafico_marginal(fit_lnorm_alc, "Lognormal", "Alcohol (% vol.)", breaks = 35)
+```
+
+```{r}
+#| label: fig-ajuste-gamma-alcohol
+#| fig-width: 12
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Diagnóstico de la distribución Gamma.
+grafico_marginal(fit_gamma_alc, "Gamma", "Alcohol (% vol.)", breaks = 35)
+```
+
+El Q-Q identifica desviaciones de cuantiles (especialmente en las colas), mientras que el P-P comprueba la correspondencia de probabilidades acumuladas. Una recta visualmente cercana en la zona central no basta para afirmar que la distribución describe bien todos los extremos.
+
+```{r}
+#| label: gof-marginal-alcohol
+
+# El GOF se calcula para todas las candidatas DESPUÉS de los gráficos.
+gof_alc <- gofstat(modelos_alc, fitnames = names(modelos_alc))
+tabla_gof_alc <- data.frame(
+  Distribucion = names(modelos_alc),
+  Chi_cuadrado = unname(gof_alc$chisq),
+  p_valor = unname(gof_alc$chisqpvalue)
+)
+knitr::kable(tabla_gof_alc, digits = 5,
+             caption = "Bondad de ajuste chi-cuadrado: alcohol")
+# Revisar estas frecuencias si hay dudas sobre la partición en intervalos.
+gof_alc$chisqtable
+```
+
+**Elección operativa provisional: Lognormal.** Antes de cerrar esta marginal, comprobar en la tabla si la Lognormal sigue siendo preferible por AIC/BIC y si sus gráficos y GOF permiten defenderla frente a la Gamma. El contraste no «valida» un modelo por tener p alto; si resulta significativo, explicar dónde se producen los desajustes.
+
+<!-- PENDIENTE LUCA/MICHELE (ALCOHOL): Confirmar que Lognormal es la familia elegida tras mirar la tabla AIC/BIC y el GOF ACTUAL. Si otra familia es claramente mejor, cambiar también la función cuantil en la simulación. -->
+
+## Marginal 2: Densidad (`densidad`)
+
+La densidad se representa en **kg/m³** para la estimación numérica (multiplicar por 1.000). Es una transformación lineal creciente, así que no altera los rangos ni Kendall. Se comparan **Normal** (simétrica), **Student-t estandarizada** (flexibilidad en colas) y **Logística** (alternativa simétrica de dos parámetros con colas relativamente pesadas).
+
+```{r}
+#| label: fig-distribucion-densidad
+#| fig-width: 11
+#| fig-height: 6.5
+#| fig-dpi: 150
+#| fig-align: center
+
+op <- par(mar = c(4.5, 4.5, 3.5, 1.5), bg = "white")
+hist(densidad.kg, breaks = 50, probability = TRUE,
+     col = adjustcolor("steelblue4", alpha.f = 0.75), border = "white",
+     main = "Distribución de la densidad del vino",
+     xlab = "Densidad (kg/m³)", ylab = "Densidad de probabilidad",
+     cex.main = 1.2, cex.lab = 1.1)
+par(op)
+```
+
+```{r}
+#| label: ajuste-marginal-densidad
+
+# La distribución std de fGarch necesita: sd > 0 y nu > 2.
+stopifnot(all(is.finite(densidad.kg)), length(densidad.kg) == 1359)
+fit_norm_den <- fitdist(densidad.kg, "norm")
+fit_t_den <- fitdist(
+  densidad.kg, "std",
+  start = list(mean = mean(densidad.kg),
+               sd = stats::sd(densidad.kg), nu = 10),
+  optim.method = "L-BFGS-B",
+  lower = c(mean = -Inf, sd = 0.0001, nu = 2.05)
+)
+fit_logis_den <- fitdist(densidad.kg, "logis")
+
+modelos_den <- list(Normal = fit_norm_den, Student_t = fit_t_den,
+                    Logistica = fit_logis_den)
+tabla_den <- tabla_modelos(modelos_den)
+knitr::kable(tabla_den, digits = 2,
+             caption = "AIC, BIC y convergencia: densidad (kg/m³)")
+```
+
+El BIC de las distribuciones ajustadas favorece **`r tabla_den$Distribucion[1]`**. Es necesario analizar si el modelo preferido reproduce tanto el centro como los extremos; la t de Student puede mejorar a la Normal sin resultar adecuada en sentido absoluto.
+
+```{r}
+#| label: fig-ajuste-normal-densidad
+#| fig-width: 12
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Diagnóstico de Normal.
+grafico_marginal(fit_norm_den, "Normal", "Densidad (kg/m³)")
+```
+
+```{r}
+#| label: fig-ajuste-student-densidad
+#| fig-width: 12
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Diagnóstico de Student-t.
+grafico_marginal(fit_t_den, "Student-t", "Densidad (kg/m³)")
+```
+
+```{r}
+#| label: fig-ajuste-logistica-densidad
+#| fig-width: 12
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Diagnóstico de Logística.
+grafico_marginal(fit_logis_den, "Logística", "Densidad (kg/m³)")
+```
+
+```{r}
+#| label: gof-marginal-densidad
+
+# Chi-cuadrado para las tres candidatas, sin duplicar el cálculo.
+gof_den <- gofstat(modelos_den, fitnames = names(modelos_den))
+tabla_gof_den <- data.frame(
+  Distribucion = names(modelos_den),
+  Chi_cuadrado = unname(gof_den$chisq),
+  p_valor = unname(gof_den$chisqpvalue)
+)
+knitr::kable(tabla_gof_den, digits = 5,
+             caption = "Bondad de ajuste chi-cuadrado: densidad")
+gof_den$chisqtable
+```
+
+**Elección operativa: Logística**, coherente con el BIC menor observado en el análisis previo y con un modelo de dos parámetros. Sin embargo, el chi-cuadrado resultó significativo en ese análisis, y los Q-Q mostraron discrepancias en las colas. Por tanto, se trata de **la mejor aproximación entre las familias probadas, no de un ajuste plenamente aceptado por el contraste**. Releer la tabla y los gráficos generados en el nuevo Render antes de conservar esta conclusión.
+
+<!-- PENDIENTE LUCA/MICHELE (DENSIDAD): Confirmar que la Logística continúa favorecida por BIC y anotar el p-valor actual. No interpretar rechazo del GOF como invalidez matemática de la estimación. -->
+
+## Marginal 3: Acidez fija (`acidez`)
+
+La acidez fija es positiva y presenta asimetría hacia la derecha. Además de **Normal** (referencia), **Lognormal** y **Gamma**, se considera una **Gamma generalizada** de tres parámetros para comprobar si la flexibilidad adicional está justificada. Con `flexsurv`, sus parámetros son `mu`, `sigma` y `Q`; esta parametrización contiene a Gamma y Lognormal como casos especiales.
+
+```{r}
+#| label: fig-distribucion-acidez
+#| fig-width: 11
+#| fig-height: 6.5
+#| fig-dpi: 150
+#| fig-align: center
+
+op <- par(mar = c(4.5, 4.5, 3.5, 1.5), bg = "white")
+hist(acidez, breaks = 50, probability = TRUE,
+     col = adjustcolor("steelblue4", alpha.f = 0.75), border = "white",
+     main = "Distribución de la acidez fija del vino",
+     xlab = "Acidez fija (g/dm³)", ylab = "Densidad de probabilidad",
+     cex.main = 1.2, cex.lab = 1.1)
+par(op)
+```
+
+```{r}
+#| label: ajuste-marginal-acidez
+
+stopifnot(all(is.finite(acidez)), all(acidez > 0))
+
+# Tres modelos clásicos.
+fit_norm_aci <- fitdist(acidez, "norm")
+fit_lnorm_aci <- fitdist(acidez, "lnorm")
+fit_gamma_aci <- fitdist(acidez, "gamma",
+                          optim.method = "L-BFGS-B",
+                          lower = c(shape = 0.0001, rate = 0.0001))
+
+# Inicio de la Gamma generalizada cercano al ajuste Gamma.
+sigma_inicial <- unname(1 / sqrt(fit_gamma_aci$estimate["shape"]))
+fit_ggamma_aci <- fitdist(
+  acidez, "gengamma",
+  start = list(mu = log(mean(acidez)),
+               sigma = sigma_inicial, Q = sigma_inicial),
+  optim.method = "L-BFGS-B",
+  lower = c(mu = -Inf, sigma = 0.0001, Q = -Inf)
+)
+
+modelos_aci <- list(Normal = fit_norm_aci,
+                    Lognormal = fit_lnorm_aci,
+                    Gamma = fit_gamma_aci,
+                    Gamma_generalizada = fit_ggamma_aci)
+tabla_aci <- tabla_modelos(modelos_aci)
+knitr::kable(tabla_aci, digits = 2,
+             caption = "AIC, BIC y convergencia: acidez fija")
+```
+
+La familia preferida según el BIC recalculado es **`r tabla_aci$Distribucion[1]`**. Un parámetro extra solo está justificado si la mejora de verosimilitud compensa la penalización aplicada por los criterios informativos.
+
+```{r}
+#| label: fig-ajuste-normal-acidez
+#| fig-width: 12
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Diagnóstico de Normal.
+grafico_marginal(fit_norm_aci, "Normal", "Acidez fija (g/dm³)")
+```
+
+```{r}
+#| label: fig-ajuste-lognormal-acidez
+#| fig-width: 12
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Diagnóstico de Lognormal.
+grafico_marginal(fit_lnorm_aci, "Lognormal", "Acidez fija (g/dm³)")
+```
+
+```{r}
+#| label: fig-ajuste-gamma-acidez
+#| fig-width: 12
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Diagnóstico de Gamma.
+grafico_marginal(fit_gamma_aci, "Gamma", "Acidez fija (g/dm³)")
+```
+
+```{r}
+#| label: fig-ajuste-gamma-generalizada-acidez
+#| fig-width: 12
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Diagnóstico de Gamma generalizada.
+grafico_marginal(fit_ggamma_aci, "Gamma generalizada", "Acidez fija (g/dm³)")
+```
+
+```{r}
+#| label: gof-marginal-acidez
+
+# Contraste chi-cuadrado para las cuatro familias.
+gof_aci <- gofstat(modelos_aci, fitnames = names(modelos_aci))
+tabla_gof_aci <- data.frame(
+  Distribucion = names(modelos_aci),
+  Chi_cuadrado = unname(gof_aci$chisq),
+  p_valor = unname(gof_aci$chisqpvalue)
+)
+knitr::kable(tabla_gof_aci, digits = 6,
+             caption = "Bondad de ajuste chi-cuadrado: acidez fija")
+gof_aci$chisqtable
+```
+
+**Elección operativa: Gamma generalizada.** En la comparación preliminar presentó los menores AIC y BIC y mejoró notablemente el chi-cuadrado respecto a Normal, Lognormal y Gamma; no obstante, **también fue rechazada** al 5 % (p aproximado 0,000017). El Q-Q mostró desviaciones sobre todo en la cola derecha, así que esta elección se presenta como una aproximación con limitaciones, no como ajuste exacto.
+
+<!-- PENDIENTE LUCA/MICHELE (ACIDEZ): Comprobar convergencia y parámetros `mu`, `sigma`, `Q`, actualizar la tabla y el p-valor tras el Render; explicar al menos una zona de desajuste, sin convertir el p-valor en criterio de selección automática. -->
+
+## Marginal 4: pH (`ph`)
+
+El pH presenta forma aproximadamente unimodal y casi simétrica, aunque puede haber asimetría y valores extremos. Se evalúan **Normal** (referencia), **Student-t** (colas más pesadas), **Logística** (simétrica y parsimoniosa) y **Skew-normal** (permite asimetría). El pH no tiene unidades.
+
+```{r}
+#| label: fig-distribucion-ph
+#| fig-width: 11
+#| fig-height: 6.5
+#| fig-dpi: 150
+#| fig-align: center
+
+op <- par(mar = c(4.5, 4.5, 3.5, 1.5), bg = "white")
+hist(ph, breaks = 50, probability = TRUE,
+     col = adjustcolor("steelblue4", alpha.f = 0.75), border = "white",
+     main = "Distribución del pH del vino",
+     xlab = "pH", ylab = "Densidad de probabilidad",
+     cex.main = 1.2, cex.lab = 1.1)
+par(op)
+```
+
+```{r}
+#| label: ajuste-marginal-ph
+
+stopifnot(all(is.finite(ph)), length(ph) == 1359)
+fit_norm_ph <- fitdist(ph, "norm")
+
+# Student-t estandarizada con límites de escala y grados de libertad.
+fit_t_ph <- fitdist(
+  ph, "std",
+  start = list(mean = mean(ph), sd = stats::sd(ph), nu = 10),
+  optim.method = "L-BFGS-B",
+  lower = c(mean = -Inf, sd = 0.0001, nu = 2.05)
+)
+fit_logis_ph <- fitdist(ph, "logis")
+
+# Skew-normal: el método Nelder-Mead evitó el error numérico
+# experimentado inicialmente con L-BFGS-B en este conjunto de datos.
+fit_sn_ph <- fitdist(
+  ph, "sn",
+  start = list(xi = mean(ph), omega = stats::sd(ph), alpha = 0.5),
+  optim.method = "Nelder-Mead",
+  lower = c(xi = -Inf, omega = 0.0001, alpha = -Inf)
+)
+
+modelos_ph <- list(Normal = fit_norm_ph, Student_t = fit_t_ph,
+                   Logistica = fit_logis_ph, Skew_normal = fit_sn_ph)
+tabla_ph <- tabla_modelos(modelos_ph)
+knitr::kable(tabla_ph, digits = 3,
+             caption = "AIC, BIC y convergencia: pH")
+```
+
+En la comparación previa, **AIC prefirió la Student-t por una diferencia pequeña** y **BIC favoreció la Logística** de dos parámetros. Es importante no escribir que ambos criterios seleccionan Student-t. La tabla generada en esta ejecución permite verificar si se mantienen esos resultados.
+
+```{r}
+#| label: fig-ajuste-normal-ph
+#| fig-width: 12
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Diagnóstico de Normal.
+grafico_marginal(fit_norm_ph, "Normal", "pH")
+```
+
+```{r}
+#| label: fig-ajuste-student-ph
+#| fig-width: 12
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Diagnóstico de Student-t.
+grafico_marginal(fit_t_ph, "Student-t", "pH")
+```
+
+```{r}
+#| label: fig-ajuste-logistica-ph
+#| fig-width: 12
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Diagnóstico de Logística.
+grafico_marginal(fit_logis_ph, "Logística", "pH")
+```
+
+```{r}
+#| label: fig-ajuste-skew-normal-ph
+#| fig-width: 12
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+# Diagnóstico de Skew-normal.
+grafico_marginal(fit_sn_ph, "Skew-normal", "pH")
+```
+
+```{r}
+#| label: gof-marginal-ph
+
+# Contraste chi-cuadrado para las cuatro familias.
+gof_ph <- gofstat(modelos_ph, fitnames = names(modelos_ph))
+tabla_gof_ph <- data.frame(
+  Distribucion = names(modelos_ph),
+  Chi_cuadrado = unname(gof_ph$chisq),
+  p_valor = unname(gof_ph$chisqpvalue)
+)
+knitr::kable(tabla_gof_ph, digits = 5,
+             caption = "Bondad de ajuste chi-cuadrado: pH")
+gof_ph$chisqtable
+```
+
+**Elección operativa: Logística.** En el contraste previo ninguno de los cuatro modelos fue rechazado al 5 %, y para la Logística se obtuvo p = 0,4427. El BIC también la favoreció frente a Student-t, cuya mejora en AIC fue reducida. Esto **no prueba que sea la distribución verdadera**; la elección debe contrastarse con su Q-Q y P-P.
+
+<!-- PENDIENTE LUCA/MICHELE (pH): Confirmar las tablas AIC/BIC y GOF sobre los datos limpios, documentar el conflicto AIC/ BIC y verificar el Q-Q antes de cerrar la selección. -->
+
+## Resumen de las cuatro marginales seleccionadas
+
+Las familias que se pasan provisionalmente a la simulación son: **Lognormal** para alcohol, **Logística** para densidad, **Gamma generalizada** para acidez fija y **Logística** para pH. La tabla siguiente se construye automáticamente con las estimaciones realmente ejecutadas; los nombres no equivalen a una validación formal de todas las marginales.
+
+```{r}
+#| label: tabla-resumen-marginales
+
+# Tabla final: función de los objetos estimados, no de cifras copiadas.
+seleccion_marginales <- data.frame(
+  Variable = c("Alcohol", "Densidad (kg/m³)", "Acidez fija", "pH"),
+  Familia = c("Lognormal", "Logística", "Gamma generalizada", "Logística"),
+  AIC = c(fit_lnorm_alc$aic, fit_logis_den$aic,
+          fit_ggamma_aci$aic, fit_logis_ph$aic),
+  BIC = c(fit_lnorm_alc$bic, fit_logis_den$bic,
+          fit_ggamma_aci$bic, fit_logis_ph$bic),
+  p_chi2 = c(unname(gof_alc$chisqpvalue["Lognormal"]),
+             unname(gof_den$chisqpvalue["Logistica"]),
+             unname(gof_aci$chisqpvalue["Gamma_generalizada"]),
+             unname(gof_ph$chisqpvalue["Logistica"])),
+  Parametros = c(resumir_parametros(fit_lnorm_alc),
+                 resumir_parametros(fit_logis_den),
+                 resumir_parametros(fit_ggamma_aci),
+                 resumir_parametros(fit_logis_ph))
+)
+knitr::kable(seleccion_marginales, digits = 5,
+             caption = "Modelos marginales operativos y parámetros estimados")
+
+# Verificación visible: detectar si alguna selección operativa NO coincide
+# con la preferida según BIC; requiere una justificación escrita.
+verificacion_bic <- data.frame(
+  Variable = c("Alcohol", "Densidad", "Acidez fija", "pH"),
+  Seleccion_operativa = seleccion_marginales$Familia,
+  Mejor_BIC = c(tabla_alc$Distribucion[1], tabla_den$Distribucion[1],
+                 tabla_aci$Distribucion[1], tabla_ph$Distribucion[1])
+)
+knitr::kable(verificacion_bic, caption = "Control de coherencia con BIC")
+```
+
+**Precaución de inferencia:** los p-valores del chi-cuadrado son sensibles al agrupamiento de los datos y se interpretan con cautela ante medidas redondeadas y muchos empates. No se exige que todas las marginales tengan p\>0,05, pero sí se informa cuando el modelo elegido es rechazado.
+
+<!-- PENDIENTE LUCA/MICHELE (TABLA): Si algún modelo operativo no coincide con el de menor BIC, dejar constancia de la justificación o ajustar la selección y su función cuantil. Verificar errores estándar y convergencia de los cuatro elegidos. -->
+
+# Simulación conjunta del modelo ajustado
+
+Se generan 5.000 vectores uniformes a partir de la R-Vine y se transforman sus componentes mediante las **funciones cuantiles de las marginales operativas**. La transformación de la densidad se deshace al final (`/1000`) para compararla con los datos originales en g/cm³. Si cambia la selección de una marginal, también debe cambiar su función cuantil aquí.
+
+```{r}
+#| label: simulacion-conjunta
+
+# Paso 1: simular la dependencia de la R-Vine sobre la escala (0,1)^4.
+# Revisar que la R-Vine sea el modelo justificado por la comparación y el GOF.
+set.seed(111)
+u_sim <- RVineSim(5000, adjuste.vine)
+stopifnot(ncol(u_sim) == ncol(datos.vino),
+          all(is.finite(u_sim)),
+          all(u_sim > 0 & u_sim < 1))
+colnames(u_sim) <- colnames(datos.vino)
+
+# Paso 2: recuperar cada escala original mediante la cuantila marginal.
+# Alcohol: Lognormal (parámetros meanlog, sdlog).
+alcohol.sim <- qlnorm(
+  u_sim[, "alcohol"],
+  meanlog = unname(fit_lnorm_alc$estimate["meanlog"]),
+  sdlog = unname(fit_lnorm_alc$estimate["sdlog"])
+)
+
+# Densidad: Logística estimada en kg/m³; regresar a g/cm³.
+densidad.sim <- qlogis(
+  u_sim[, "densidad"],
+  location = unname(fit_logis_den$estimate["location"]),
+  scale = unname(fit_logis_den$estimate["scale"])
+) / 1000
+
+# Acidez: Gamma generalizada (Prentice/flexsurv).
+acidez.sim <- flexsurv::qgengamma(
+  p = u_sim[, "acidez"],
+  mu = unname(fit_ggamma_aci$estimate["mu"]),
+  sigma = unname(fit_ggamma_aci$estimate["sigma"]),
+  Q = unname(fit_ggamma_aci$estimate["Q"])
+)
+
+# pH: Logística, usando su ubicación y escala estimadas.
+ph.sim <- qlogis(
+  u_sim[, "ph"],
+  location = unname(fit_logis_ph$estimate["location"]),
+  scale = unname(fit_logis_ph$estimate["scale"])
+)
+
+# Paso 3: construir una matriz comparable con los datos observados.
+datos.simulados <- cbind(alcohol = alcohol.sim, densidad = densidad.sim,
+                        acidez = acidez.sim, ph = ph.sim)
+stopifnot(all(is.finite(datos.simulados)),
+          identical(colnames(datos.simulados), colnames(datos.vino)))
+
+cat("Resumen observado:\n")
+print(summary(datos.vino))
+cat("Resumen simulado:\n")
+print(summary(datos.simulados))
+```
+
+El resumen permite comprobar media, cuartiles y rango, pero la similitud de unas pocas cifras **no demuestra** que la simulación conjunta sea correcta. Deben examinarse también las asociaciones y los gráficos.
+
+```{r}
+#| label: comparacion-kendall-simulacion
+
+# Comparar las seis parejas mediante la misma medida de concordancia.
+tau_sim <- cor(datos.simulados, method = "kendall")
+tabla_tau_sim <- data.frame(
+  Pareja = apply(indices, 2, paste, collapse = " – "),
+  Observado = vapply(seq_len(ncol(indices)), function(k)
+    tau_obs[indices[1, k], indices[2, k]], numeric(1)),
+  Simulado = vapply(seq_len(ncol(indices)), function(k)
+    tau_sim[indices[1, k], indices[2, k]], numeric(1))
+)
+tabla_tau_sim$Diferencia <- tabla_tau_sim$Simulado - tabla_tau_sim$Observado
+knitr::kable(tabla_tau_sim, digits = 3,
+             caption = "Concordancia observada frente a simulada")
+```
+
+La diferencia de Kendall en cada pareja indica si el modelo reproduce **aproximadamente** la dependencia observada. Diferencias apreciables deben interpretarse y, si es necesario, estudiarse con simulaciones repetidas; no deben esconderse tras la frase «reproduce fielmente» sin datos.
+
+```{r}
+#| label: fig-dispersion-datos-simulados
+#| fig-width: 10
+#| fig-height: 9
+#| fig-dpi: 150
+#| fig-align: center
+
+pairs(datos.simulados,
+      labels = c("Alcohol", "Densidad", "Acidez fija", "pH"),
+      pch = 16, cex = 0.45,
+      col = adjustcolor("steelblue4", alpha.f = 0.15),
+      cex.labels = 1.4, gap = 0.5,
+      main = "Relaciones entre las variables simuladas")
+```
+
+La matriz simulada debe compararse visualmente con la matriz de observaciones originales, prestando atención a signos de asociación, dispersión, agrupamientos y valores extremos.
+
+```{r}
+#| label: fig-comparacion-densidad-acidez
+#| fig-width: 12
+#| fig-height: 5.5
+#| fig-dpi: 150
+#| fig-align: center
+
+# Usar límites idénticos para no exagerar diferencias entre muestras.
+lim_x <- range(densidad, densidad.sim, finite = TRUE)
+lim_y <- range(acidez, acidez.sim, finite = TRUE)
+op <- par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3.5, 1.5), bg = "white")
+plot(densidad, acidez, xlim = lim_x, ylim = lim_y,
+     pch = 16, cex = 0.65,
+     col = adjustcolor("steelblue4", alpha.f = 0.25),
+     xlab = "Densidad (g/cm³)", ylab = "Acidez fija (g/dm³)",
+     main = "Datos observados",
+     panel.first = grid(col = "gray90", lty = "dotted"))
+plot(densidad.sim, acidez.sim, xlim = lim_x, ylim = lim_y,
+     pch = 16, cex = 0.65,
+     col = adjustcolor("steelblue4", alpha.f = 0.20),
+     xlab = "Densidad (g/cm³)", ylab = "Acidez fija (g/dm³)",
+     main = "Datos simulados (n = 5 000)",
+     panel.first = grid(col = "gray90", lty = "dotted"))
+par(op)
+```
+
+```{r}
+#| label: fig-comparacion-acidez-ph
+#| fig-width: 12
+#| fig-height: 5.5
+#| fig-dpi: 150
+#| fig-align: center
+
+# Segunda pareja de comparación, también con escalas compartidas.
+lim_x <- range(acidez, acidez.sim, finite = TRUE)
+lim_y <- range(ph, ph.sim, finite = TRUE)
+op <- par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3.5, 1.5), bg = "white")
+plot(acidez, ph, xlim = lim_x, ylim = lim_y,
+     pch = 16, cex = 0.65,
+     col = adjustcolor("steelblue4", alpha.f = 0.25),
+     xlab = "Acidez fija (g/dm³)", ylab = "pH",
+     main = "Datos observados",
+     panel.first = grid(col = "gray90", lty = "dotted"))
+plot(acidez.sim, ph.sim, xlim = lim_x, ylim = lim_y,
+     pch = 16, cex = 0.65,
+     col = adjustcolor("steelblue4", alpha.f = 0.20),
+     xlab = "Acidez fija (g/dm³)", ylab = "pH",
+     main = "Datos simulados (n = 5 000)",
+     panel.first = grid(col = "gray90", lty = "dotted"))
+par(op)
+```
+
+<!-- PENDIENTE MICHELE (SIMULACIÓN): Comparar la tabla de las seis Kendall y los resúmenes marginales. Describir semejanzas Y diferencias visibles en las dos parejas; si el GOF vine fue rechazado, la simulación no puede presentarse como validación de la vine. Comprobar coherencia del orden de columnas en RVineSim y de las transformaciones cuantiles. -->
+
+# Conclusiones y limitaciones
+
+**Marginales.** La elección operativa actual es Lognormal (alcohol), Logística (densidad), Gamma generalizada (acidez fija) y Logística (pH). Los parámetros y los criterios se presentan en la tabla resumen. Para densidad y acidez, los test chi-cuadrado previamente ejecutados indicaron falta de ajuste estadísticamente significativa; la selección debe describirse como **la mejor aproximación entre las familias contrastadas**, reconociendo esas limitaciones. En pH, la Logística fue preferida por BIC, mientras que Student-t alcanzó un AIC ligeramente menor.
+
+**Dependencia.** La estructura vine se obtiene de manera automática a partir de las pseudo-observaciones y se compara con una C-Vine y cópulas gaussianas/t multivariantes. La superioridad de un modelo concreto **solo se afirmará si la nueva tabla AIC/BIC y el diagnóstico GOF la respaldan**. La presencia de valores repetidos limita la interpretación inferencial de algunos contrastes.
+
+**Simulación.** La generación conjunta emplea la estructura R-Vine ajustada y las funciones cuantiles de las marginales seleccionadas. Las diferencias entre las seis Kendall observadas y simuladas y los gráficos comparativos permiten evaluar los puntos fuertes y las discrepancias del modelo; **no debe afirmarse reproducción perfecta antes de leer esas salidas**.
+
+<!-- PENDIENTE MICHELE (CONCLUSIONES): Sustituir este cierre provisional por 3–4 hallazgos comprobados con estadísticas actuales. Incluir al menos un límite metodológico y explicar qué mostró exactamente el GOF vine. Eliminar el aviso de 'Estado de revisión' de la primera página SOLO cuando todas las comprobaciones estén cerradas. -->
+
+# Referencias metodológicas y documentación
+
+- Cortez, P., Cerdeira, A., Almeida, F., Matos, T. y Reis, J. (2009). *Modeling wine preferences by data mining from physicochemical properties*. Decision Support Systems, 47, 547–553. Conjunto de datos [UCI Wine Quality](https://archive.ics.uci.edu/dataset/186/wine+quality).
+- Paquete [`copula`](https://cran.r-project.org/package=copula): pseudo-observaciones y cópulas multivariantes.
+- Paquete [`VineCopula`](https://tnagler.github.io/VineCopula/): selección, ajuste y GOF de vine copulas.
+- Paquete [`fitdistrplus`](https://cran.r-project.org/package=fitdistrplus): inferencia paramétrica y gráficos.
+- Paquete [`flexsurv`](https://cran.r-project.org/package=flexsurv): Gamma generalizada en parametrización de Prentice.
+- Paquetes [`fGarch`](https://cran.r-project.org/package=fGarch) y [`sn`](https://cran.r-project.org/package=sn): t estandarizada y Skew-normal.
