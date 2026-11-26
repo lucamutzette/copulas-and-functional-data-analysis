@@ -32,7 +32,7 @@ Se ha reorganizado el código y se han integrado las familias marginales candida
 Se cargan una sola vez las bibliotecas y se define una función gráfica compartida para evitar repetir el mismo código en las cuatro marginales.
 
 | Biblioteca | Función en este trabajo |
-|:-----------------------------------|:-----------------------------------|
+|:---|:---|
 | `copula` | Transformación a pseudo-observaciones y ajuste de cópulas multivariantes gaussianas y t. |
 | `VineCopula` | Selección, estimación, diagnóstico y simulación de cópulas R-Vine / C-Vine. |
 | `fitdistrplus` | Ajuste paramétrico por máxima verosimilitud, AIC/BIC y gráficos de diagnóstico. |
