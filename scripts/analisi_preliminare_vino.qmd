@@ -1,7 +1,7 @@
 ---
 title: "Análisis preliminar — Wine Quality (vino tinto)"
 subtitle: "Calidad de los datos, eliminación de duplicados y selección de variables"
-author: "Luca Mutzette — Parte C"
+author: "Luca Mutzette · Michele Sciarra · Marco Sotgiu"
 date: today
 lang: es
 format:
@@ -183,7 +183,6 @@ La selección se basa principalmente en la **tau de Kendall**, una medida de con
 variables <- setdiff(names(wine), "quality")
 cor_original <- cor(wine_original[variables], method = "kendall")
 cor_limpia <- cor(wine[variables], method = "kendall")
-dif_pares <- abs(cor_original - cor_limpia)[upper.tri(cor_limpia)]
 
 
 png(file.path(ruta_figuras, "02_kendall_comparacion.png"),
