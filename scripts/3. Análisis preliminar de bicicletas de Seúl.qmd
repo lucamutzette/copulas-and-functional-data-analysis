@@ -1,87 +1,113 @@
 ---
-title: "Caso 2 — Análisis preliminar de Seoul Bike Sharing Demand"
-subtitle: "Preparación de datos y exploración de los perfiles diarios (apoyo al análisis funcional)"
-author: "Luca Mutzette — preparación y control de los datos"
+title: "Análisis preliminar — Seoul Bike Sharing Demand"
+subtitle: "Calidad de los datos, construcción de curvas diarias y exploración descriptiva"
+author: "Luca Mutzette · Michele Sciarra · Marco Sotgiu"
+date: today
 lang: es
 format:
   html:
     toc: true
+    toc-location: left
     number-sections: true
     code-fold: false
+    embed-resources: true
     fig-align: center
+    theme: cerulean
+    df-print: kable
+  pdf:
+    toc: true
+    number-sections: true
 execute:
   echo: true
   warning: false
   message: false
 ---
 
-# Introducción y objetivos
+# Objetivo y criterios del análisis
 
-El conjunto de datos **Seoul Bike Sharing Demand**, publicado en el repositorio *UCI Machine Learning Repository*, registra el número de bicicletas alquiladas por hora en Seúl, Corea del Sur. La información comprende **8.760 registros horarios**, correspondientes a **365 días** entre el 1 de diciembre de 2017 y el 30 de noviembre de 2018, con **14 variables**. La variable principal es `Rented Bike Count`; las demás permiten identificar la fecha y la hora, las estaciones del año, los festivos, la disponibilidad del servicio y diversas condiciones meteorológicas.
+El conjunto **Seoul Bike Sharing Demand**, publicado en el *UCI Machine Learning Repository*, contiene información sobre los alquileres de bicicletas compartidas en Seúl (Corea del Sur). Abarca el período comprendido entre el **1 de diciembre de 2017 y el 30 de noviembre de 2018**, con **8.760 registros horarios**, **365 días** y **14 variables originales**. La variable de interés, `Rented Bike Count`, indica cuántas bicicletas se alquilaron en cada hora; otras columnas describen el calendario, la disponibilidad del servicio y las condiciones meteorológicas.
 
-**Fuente:** [UCI — Seoul Bike Sharing Demand](https://archive.ics.uci.edu/dataset/560/seoul+bike+sharing+demand). Archivo de trabajo: `data/SeoulBikeData.csv`, conservado sin modificaciones.
+**Fuente:** [UCI Machine Learning Repository — Seoul Bike Sharing Demand](https://archive.ics.uci.edu/dataset/560/seoul+bike+sharing+demand). El archivo de partida es `data/SeoulBikeData.csv`, que se conserva sin modificaciones.
 
-El objetivo del **Caso 2** es estudiar los **perfiles diarios de alquileres como datos funcionales**: cada día se representa mediante una curva observada en las horas $t = 0,1,\ldots,23$. Por tanto, la unidad de análisis funcional será **el día**, no una observación horaria individual.
+El objetivo del **Caso 2** es estudiar la variación de la demanda a lo largo del día mediante **datos funcionales**. Cada jornada se representa como un perfil de 24 observaciones, correspondiente a las horas $t=0,1,\ldots,23$. Por tanto, la **unidad de análisis es el día**, no cada registro horario tomado de forma aislada. Este planteamiento permite comparar no solo cuántas bicicletas se alquilan, sino también **a qué horas se concentra la demanda y cómo cambia la forma de los perfiles**.
 
-Este documento prepara y describe los datos para el trabajo posterior de Marco Sotgiu. **No implementa todavía suavizado, identificación formal de outliers funcionales ni análisis de componentes principales funcionales (FPCA)**; estas tareas pertenecen a la etapa de modelización del Caso 2.
+En este documento se pretende: (i) comprobar la integridad del archivo original; (ii) justificar la selección de días con servicio disponible durante las 24 horas; (iii) construir una matriz de curvas diarias y sus metadatos; (iv) analizar descriptivamente los perfiles horarios y sus diferencias por tipo de día y temporada; y (v) exportar los datos necesarios para la modelización funcional posterior.
 
-# Carga y auditoría del conjunto de datos
+# Configuración del análisis
+
+El siguiente bloque establece las rutas y crea una carpeta específica para los gráficos. Se utiliza una configuración común para mantener dimensiones, colores y nombres de archivos consistentes. El bloque no genera resultados visibles: únicamente prepara los objetos que emplearán las secciones posteriores.
 
 ```{r}
-raiz <- if (file.exists("data/SeoulBikeData.csv")) {
-  "."
-} else if (file.exists("../data/SeoulBikeData.csv")) {
-  ".."
-} else {
-  stop("No se encuentra data/SeoulBikeData.csv. Abrir el proyecto RStudio.")
-}
+#| label: configuracion
+#| include: true
 
+# Rutas relativas al proyecto y carpeta de gráficos.
+raiz <- if (file.exists("../data/SeoulBikeData.csv")) ".." else "."
 ruta_datos <- file.path(raiz, "data", "SeoulBikeData.csv")
+ruta_figuras <- file.path(raiz, "reports", "figuras_analisis_preliminar_seoul")
+if (!file.exists(ruta_datos)) stop("No se encuentra data/SeoulBikeData.csv")
+dir.create(ruta_figuras, recursive = TRUE, showWarnings = FALSE)
+
+azul <- "steelblue4"
+naranja <- "darkorange3"
+verde <- "darkolivegreen4"
+
+horas <- 0:23
+```
+
+# Carga y preparación de los datos
+
+## Exploración inicial y control de calidad
+
+Antes de construir las curvas, se comprueba que las observaciones correspondan a horas identificables y que no haya valores ausentes ni duplicaciones exactas. También resulta esencial verificar que cada fecha contiene las **24 horas diferentes**, porque una curva con observaciones faltantes no sería directamente comparable con las demás sin adoptar un procedimiento adicional de reconstrucción o imputación.
+
+```{r}
+#| label: cargar-auditar-datos
+
+# Importar las 14 columnas originales y crear variables auxiliares.
 datos <- read.csv(ruta_datos, check.names = FALSE)
+columnas <- c("Date", "Hour", "Rented Bike Count", "Seasons", "Holiday", "Functioning Day")
+stopifnot(all(columnas %in% names(datos)))
 
-columnas_necesarias <- c("Date", "Hour", "Rented Bike Count",
-                         "Seasons", "Holiday", "Functioning Day")
-stopifnot(all(columnas_necesarias %in% names(datos)))
-
+faltantes <- sum(is.na(datos))
+duplicados <- sum(duplicated(datos))
 datos$Fecha <- as.Date(datos[["Date"]], format = "%d/%m/%Y")
 datos$Hora <- as.integer(datos[["Hour"]])
 datos$Alquileres <- as.numeric(datos[["Rented Bike Count"]])
 datos$Operativo <- datos[["Functioning Day"]] == "Yes"
 
-cat("Registros:", nrow(datos), "\n")
-cat("Variables originales:", length(names(datos)) - 4, "\n")
-cat("Días distintos:", length(unique(datos$Fecha)), "\n")
-cat("Valores faltantes en el CSV original:",
-    sum(is.na(datos[, !(names(datos) %in% c("Fecha", "Hora", "Alquileres", "Operativo"))])), "\n")
-cat("Registros completamente duplicados:",
-    sum(duplicated(datos[, !(names(datos) %in% c("Fecha", "Hora", "Alquileres", "Operativo"))])), "\n")
-```
-
-```{r}
-stopifnot(!anyNA(datos[c("Fecha", "Hora", "Alquileres", "Operativo")]))
-stopifnot(all(datos$Hora %in% 0:23))
-stopifnot(all(datos$Alquileres >= 0))
-stopifnot(!anyDuplicated(datos[c("Fecha", "Hora")]))
-
 por_dia <- split(datos, datos$Fecha)
-conteo_horas <- vapply(por_dia, nrow, integer(1))
-stopifnot(all(conteo_horas == 24L))
-stopifnot(all(vapply(por_dia, function(d) identical(sort(d$Hora), 0:23), logical(1))))
+horas_completas <- vapply(por_dia, function(d)
+  nrow(d) == 24L && identical(sort(d$Hora), 0:23), logical(1))
 
-cat("Días con 24 registros horarios:", length(por_dia), "\n")
+stopifnot(nrow(datos) == 8760, ncol(datos) == 18, faltantes == 0,
+          duplicados == 0, !anyNA(datos), all(datos$Alquileres >= 0),
+          !anyDuplicated(datos[c("Fecha", "Hora")]), all(horas_completas))
+
+knitr::kable(data.frame(
+  Indicador = c("Registros horarios", "Variables originales", "Valores ausentes",
+                "Filas duplicadas", "Días distintos", "Días con 24 horas completas"),
+  Valor = c(nrow(datos), ncol(datos) - 4, faltantes, duplicados,
+            length(por_dia), sum(horas_completas))
+), row.names = FALSE, caption = "Auditoría de calidad del conjunto de datos original")
 ```
 
-# Criterio de preparación: días con servicio operativo
+El conjunto contiene **`r nrow(datos)` registros**, correspondientes a **`r length(por_dia)` días**, todos con 24 horas observadas. No se encuentran valores ausentes, filas exactamente duplicadas ni registros repetidos para una misma combinación de fecha y hora. Esta comprobación permite reconstruir los perfiles diarios sin imputar datos y sin tener que resolver observaciones horarias duplicadas.
 
-El registro incluye una variable `Functioning Day` que distingue las horas con servicio disponible (`Yes`) de las horas no operativas (`No`). Se propone conservar únicamente los días en que el servicio funciona durante las 24 horas.
+Conviene distinguir la **integridad del registro** de la **disponibilidad del servicio**: un día puede contener las 24 observaciones horarias y, sin embargo, haber tenido horas en las que el sistema de alquiler no estaba operativo. Para decidir qué jornadas utilizar en el análisis funcional debe examinarse también `Functioning Day`.
 
-La exclusión es una **decisión metodológica**.
+## Selección de días con servicio completamente operativo
+
+La variable `Functioning Day` identifica las horas con el servicio disponible (`Yes`) y no disponible (`No`). El análisis principal se restringe a **días con las 24 horas operativas**, de modo que las curvas representen jornadas completas de funcionamiento y las diferencias observadas no se deban directamente a cierres del servicio.
+
+Esta exclusión es una **decisión metodológica**, no una corrección de errores: las observaciones de los días cerrados pueden ser válidas para otras preguntas, como estudiar interrupciones del servicio. Sin embargo, incluirlas como si fueran jornadas ordinarias podría introducir perfiles artificialmente bajos o truncados y dificultar la interpretación de la demanda. A cambio, los resultados dejarán de representar todos los días del calendario y se referirán específicamente a los **días de funcionamiento completo**.
 
 ```{r}
-dia_valido <- vapply(por_dia, function(d) {
-  nrow(d) == 24L && all(d$Operativo)
-}, logical(1))
+#| label: seleccion-dias
 
+# Conservar exclusivamente fechas con 24 horas operativas.
+dia_valido <- vapply(por_dia, function(d) all(d$Operativo), logical(1))
+dias_utilizados <- por_dia[dia_valido]
 resumen_excluidos <- data.frame(
   Fecha = names(por_dia)[!dia_valido],
   Horas_operativas = vapply(por_dia[!dia_valido],
@@ -89,118 +115,274 @@ resumen_excluidos <- data.frame(
   row.names = NULL
 )
 
-cat("Días completamente operativos:", sum(dia_valido), "\n")
-cat("Días excluidos:", sum(!dia_valido), "\n")
-print(resumen_excluidos)
+knitr::kable(data.frame(
+  Indicador = c("Días originales", "Días completamente operativos",
+                "Días excluidos", "Días totalmente cerrados", "Días parcialmente operativos"),
+  Valor = c(length(por_dia), length(dias_utilizados), sum(!dia_valido),
+            sum(resumen_excluidos$Horas_operativas == 0),
+            sum(resumen_excluidos$Horas_operativas > 0))
+), row.names = FALSE, caption = "Selección de jornadas para el análisis funcional")
+
+knitr::kable(resumen_excluidos, row.names = FALSE,
+             caption = "Fechas descartadas y número de horas con servicio")
 ```
 
-En el archivo verificado previamente se identificaron **12 días completamente cerrados** y **1 día parcialmente operativo** (6 de octubre de 2018, con 17 horas de servicio). En consecuencia, la muestra principal contiene **352 días funcionales**.
+De los 365 días iniciales se conservan **`r length(dias_utilizados)`** y se excluyen **`r sum(!dia_valido)`**: doce presentan el servicio cerrado durante toda la jornada y uno, el **6 de octubre de 2018**, tiene únicamente **17 horas operativas**. Por tanto, la muestra utilizada mantiene una cobertura temporal amplia, pero no debe considerarse una selección aleatoria de días del calendario.
 
-# Construcción de las curvas: matriz días × horas
+## Construcción de las curvas y los metadatos
 
-Cada fila de la matriz representa una jornada completa; cada columna corresponde a una hora del día. Las 24 columnas están ordenadas de `h00` a `h23`.
+Cada fila de la matriz resultante representa **una jornada** y cada columna corresponde a una de las 24 horas, ordenadas de `h00` a `h23`. En consecuencia, el elemento $x_{ij}$ expresa el número de alquileres registrados en el día $i$ y la hora $j$. El orden temporal y la presencia de todas las horas son importantes para representar correctamente la forma del perfil.
+
+Además de la matriz, se conservan metadatos diarios: fecha, temporada, condición de festivo, fin de semana y total de alquileres. Estos atributos no forman parte de las 24 coordenadas de la curva, pero permiten interpretar comparaciones entre grupos y, posteriormente, los resultados de la FPCA o de los métodos de detección de curvas atípicas.
 
 ```{r}
-dias_utilizados <- por_dia[dia_valido]
+#| label: construir-curvas
 
-curvas <- do.call(rbind, lapply(dias_utilizados, function(d) {
-  d <- d[order(d$Hora), ]
-  as.numeric(d$Alquileres)
-}))
+# Filas = días; columnas = horas de 00 a 23.
+curvas <- do.call(rbind, lapply(dias_utilizados, function(d)
+  d$Alquileres[order(d$Hora)]))
 rownames(curvas) <- names(dias_utilizados)
-colnames(curvas) <- sprintf("h%02d", 0:23)
-stopifnot(ncol(curvas) == 24L, nrow(curvas) == sum(dia_valido))
+colnames(curvas) <- sprintf("h%02d", horas)
 
-# Metadatos para interpretar después curvas, outliers y scores FPCA.
+# Información contextual de cada jornada seleccionada.
 metadatos <- data.frame(
   Fecha = as.Date(rownames(curvas)),
-  Temporada = vapply(dias_utilizados,
-                     function(d) d[["Seasons"]][1], character(1)),
-  Festivo = vapply(dias_utilizados,
-                   function(d) d[["Holiday"]][1], character(1)),
+  Temporada = vapply(dias_utilizados, function(d) d[["Seasons"]][1], character(1)),
+  Festivo = vapply(dias_utilizados, function(d) d[["Holiday"]][1], character(1)),
   Fin_de_semana = as.POSIXlt(as.Date(rownames(curvas)))$wday %in% c(0, 6),
   Total_diario = rowSums(curvas),
   row.names = NULL
 )
 
-cat("Dimensiones de la matriz funcional:", dim(curvas), "\n")
-head(curvas[, 1:6])
-head(metadatos)
+stopifnot(nrow(curvas) == 352, ncol(curvas) == 24,
+          all(is.finite(curvas)), !anyDuplicated(rownames(curvas)),
+          all(metadatos$Total_diario == rowSums(curvas)))
+
+cat("Dimensiones (días × horas):", dim(curvas), "\n")
+knitr::kable(head(data.frame(Fecha = rownames(curvas), curvas[, 1:6])),
+             row.names = FALSE, caption = "Ejemplo de la matriz de perfiles horarios")
+knitr::kable(head(metadatos), row.names = FALSE,
+             caption = "Ejemplo de los metadatos diarios")
 ```
 
-No se ha realizado ningún suavizado: se trata de las **curvas discretas observadas** en una malla horaria regular.
+El resultado es una matriz de **352 × 24** observaciones horarias, acompañada de un registro de metadatos para cada jornada. **Todavía no se ha aplicado suavizado**: las curvas son perfiles discretos observados sobre una malla horaria común. La conversión posterior en objetos funcionales exige elegir una base y regularizar la variación entre horas; estas decisiones deben justificarse a partir de los datos y de los objetivos del análisis.
 
-# Exploración descriptiva de los perfiles diarios
+# Análisis exploratorio de los perfiles diarios
 
-## Perfil medio y variabilidad diaria
+## Niveles de demanda y resumen descriptivo
+
+Antes de comparar las formas de las curvas, resulta útil conocer la escala de los alquileres diarios. El total diario resume el volumen de actividad, mientras que el perfil horario aporta información adicional sobre su distribución a lo largo de las 24 horas. Dos días con un número total parecido pueden presentar patrones de utilización muy diferentes.
 
 ```{r}
-horas <- 0:23
+#| label: tabla-resumen-demanda
+
+# Estadísticos de los 352 días operativos
+totales_diarios <- rowSums(curvas)
 media_horaria <- colMeans(curvas)
 desviacion_horaria <- apply(curvas, 2, sd)
-totales_diarios <- rowSums(curvas)
 
-cat("Media del total diario:", round(mean(totales_diarios)), "\n")
-cat("Mediana del total diario:", round(median(totales_diarios)), "\n")
-cat("Hora de máxima demanda media:", horas[which.max(media_horaria)], "\n")
-summary(totales_diarios)
+# Estadísticos descriptivos: la media no es un cuantil.
+knitr::kable(data.frame(
+  Estadistico = c("Mínimo", "Primer cuartil", "Mediana", "Media",
+                  "Tercer cuartil", "Máximo"),
+  Alquileres_diarios = round(c(min(totales_diarios),
+                              quantile(totales_diarios, .25),
+                              median(totales_diarios), mean(totales_diarios),
+                              quantile(totales_diarios, .75),
+                              max(totales_diarios)))
+), row.names = FALSE, caption = "Distribución descriptiva del total de alquileres por día")
 ```
 
+En las jornadas plenamente operativas se registran, en promedio, alrededor de **`r round(mean(totales_diarios))` alquileres diarios**, con una mediana de **`r median(totales_diarios)`**. La distancia entre el mínimo (**`r min(totales_diarios)`**) y el máximo (**`r max(totales_diarios)`**) pone de manifiesto que la actividad varía considerablemente entre fechas. Este resumen no indica por sí mismo si las diferencias se deben a la estación, al día de la semana, a la meteorología o a otros factores; por ello se examinan a continuación las curvas y algunos grupos de calendario.
+
+## Curvas diarias y perfil horario medio
+
+En el primer gráfico se representan todos los perfiles diarios en gris transparente y, superpuesto, el promedio horario en azul. Mostrar simultáneamente las observaciones individuales y la media permite apreciar tanto la forma general de la demanda como la dispersión entre jornadas, sin ocultar la heterogeneidad que podría resultar relevante para la detección posterior de curvas atípicas.
+
 ```{r}
+#| label: fig-curvas-diarias
+#| fig-width: 12
+#| fig-height: 8
+#| fig-dpi: 150
+#| fig-align: center
+#| fig-cap: "Perfiles horarios de los 352 días operativos y media observada por hora."
+
+# Representar las curvas observadas y guardar el PNG.
+png(file.path(ruta_figuras, "01_curvas_diarias.png"),
+    width = 12, height = 8, units = "in", res = 150)
 matplot(horas, t(curvas), type = "l", lty = 1,
         col = adjustcolor("gray40", alpha.f = 0.07),
         xlab = "Hora del día", ylab = "Bicicletas alquiladas",
-        main = "Curvas diarias de los días operativos")
-lines(horas, media_horaria, col = "blue", lwd = 3)
-legend("topleft", "Perfil medio", col = "blue", lwd = 3, bty = "n")
+        main = "Perfiles diarios y demanda media")
+lines(horas, media_horaria, col = azul, lwd = 3)
+legend("topleft", "Perfil medio", col = azul, lwd = 3, bty = "n")
+dev.off()
+knitr::include_graphics(file.path(ruta_figuras, "01_curvas_diarias.png"))
 ```
 
-Este gráfico permite observar la heterogeneidad de los niveles diarios y la forma del perfil medio. No se interpreta todavía como una curva media funcional suavizada.
+El perfil medio alcanza su máximo a las **`r horas[which.max(media_horaria)]`:00**, con aproximadamente **`r round(max(media_horaria))` alquileres por hora**, y su mínimo a las **`r horas[which.min(media_horaria)]`:00**, con unos **`r round(min(media_horaria))`**. Esto confirma que la demanda no se reparte uniformemente durante el día. La superposición de perfiles también muestra diferencias claras en magnitud y forma entre jornadas: una curva media resume el comportamiento general, pero no representa necesariamente todos los días.
+
+En esta etapa, el promedio se calcula directamente a partir de los 352 valores de cada hora. Por tanto, **no es todavía la media de funciones suavizadas**. Más adelante, la representación funcional permitirá estudiar los rasgos del perfil como una curva y no solo como 24 números independientes.
+
+## Media y variabilidad por hora
+
+La desviación estándar se calcula por separado para cada hora, utilizando la variación de los alquileres entre días. Las líneas discontinuas muestran la **media más y menos una desviación estándar**, y sirven como referencia visual para distinguir horas con demanda más estable de horas con mayor dispersión. Estas bandas no son intervalos de confianza ni constituyen límites para detectar automáticamente anomalías.
 
 ```{r}
-plot(horas, media_horaria, type = "l", lwd = 2,
+#| label: fig-media-variabilidad
+#| fig-width: 12
+#| fig-height: 7
+#| fig-dpi: 150
+#| fig-align: center
+#| fig-cap: "Media observada y variabilidad entre días (media ± una desviación estándar) por hora."
+
+# Las bandas describen dispersión, no incertidumbre inferencial.
+png(file.path(ruta_figuras, "02_media_variabilidad.png"),
+    width = 12, height = 7, units = "in", res = 150)
+plot(horas, media_horaria, type = "l", lwd = 3, col = azul,
      ylim = range(c(media_horaria - desviacion_horaria,
                     media_horaria + desviacion_horaria)),
-     xlab = "Hora del día", ylab = "Número de alquileres",
-     main = "Media y desviación estándar horaria")
-lines(horas, media_horaria + desviacion_horaria, lty = 2)
-lines(horas, media_horaria - desviacion_horaria, lty = 2)
+     xlab = "Hora del día", ylab = "Bicicletas alquiladas",
+     main = "Media y desviación estándar por hora")
+lines(horas, media_horaria + desviacion_horaria, lty = 2, col = naranja, lwd = 2)
+lines(horas, media_horaria - desviacion_horaria, lty = 2, col = naranja, lwd = 2)
 legend("topleft", c("Media", "Media ± 1 desviación estándar"),
-       lty = c(1, 2), bty = "n")
+       col = c(azul, naranja), lty = c(1, 2), lwd = c(3, 2), bty = "n")
+dev.off()
+knitr::include_graphics(file.path(ruta_figuras, "02_media_variabilidad.png"))
 ```
 
-## Comparación descriptiva: semana y temporada
+La variabilidad horaria permite observar que el nivel de incertidumbre descriptiva no es constante a lo largo del día: las horas de actividad intensa pueden presentar también una dispersión importante entre jornadas. Esto justifica estudiar después la **variabilidad funcional**, que examina la evolución conjunta de la variación a lo largo del dominio temporal. La banda inferior puede alcanzar valores reducidos o incluso negativos por la operación aritmética «media menos desviación estándar»; si ocurriera, no debería interpretarse como una cantidad real de alquileres negativos.
+
+## Comparación entre lunes a viernes y fines de semana
+
+La primera comparación utiliza la información del calendario, separando las jornadas de **lunes a viernes** de los **sábados y domingos**. Se emplean medias horarias calculadas dentro de cada grupo. La variable `Holiday` no modifica esta clasificación: los festivos que caen entre lunes y viernes siguen formando parte de ese grupo, lo que debe tenerse presente al interpretar los perfiles.
 
 ```{r}
-media_laborales <- colMeans(curvas[!metadatos$Fin_de_semana, , drop = FALSE])
+#| label: fig-semana-fin-de-semana
+#| fig-width: 12
+#| fig-height: 7
+#| fig-dpi: 150
+#| fig-align: center
+#| fig-cap: "Perfiles medios por hora: lunes a viernes frente a sábados y domingos."
+
+# Comparar perfiles horarios sin realizar contrastes de significación.
+media_semana <- colMeans(curvas[!metadatos$Fin_de_semana, , drop = FALSE])
 media_fin_semana <- colMeans(curvas[metadatos$Fin_de_semana, , drop = FALSE])
 
-matplot(horas, cbind(media_laborales, media_fin_semana),
-        type = "l", lty = 1, lwd = 2,
-        col = c("blue", "darkorange"),
+png(file.path(ruta_figuras, "03_semana_fin_de_semana.png"),
+    width = 12, height = 7, units = "in", res = 150)
+matplot(horas, cbind(media_semana, media_fin_semana),
+        type = "l", lty = 1, lwd = 3, col = c(azul, naranja),
         xlab = "Hora del día", ylab = "Alquileres medios",
-        main = "Perfil medio: días laborables y fines de semana")
+        main = "Perfiles horarios según el tipo de día")
 legend("topleft", c("Lunes a viernes", "Sábados y domingos"),
-       col = c("blue", "darkorange"), lty = 1, lwd = 2, bty = "n")
+       col = c(azul, naranja), lty = 1, lwd = 3, bty = "n")
+dev.off()
+knitr::include_graphics(file.path(ruta_figuras, "03_semana_fin_de_semana.png"))
 ```
 
-Aquí «laborables» significa **lunes a viernes**, sin excluir festivos. La columna `Holiday` se conserva para posibles análisis posteriores; no se confunde con la variable de fin de semana.
+En los días de lunes a viernes, la demanda presenta un máximo medio a las **`r horas[which.max(media_semana)]`:00**, con aproximadamente **`r round(max(media_semana))` alquileres**, mientras que los fines de semana el máximo se sitúa a las **`r horas[which.max(media_fin_semana)]`:00**, con alrededor de **`r round(max(media_fin_semana))`**. La diferencia resulta especialmente visible a las **08:00**: aproximadamente **`r round(media_semana[9])`** alquileres en el primer grupo frente a **`r round(media_fin_semana[9])`** en el segundo. Esto describe patrones horarios distintos, compatibles con diferentes rutinas de movilidad, aunque el dataset por sí solo no permite identificar el motivo de cada desplazamiento.
 
-Las comparaciones entre grupos son **descriptivas**, no pruebas de significación estadística. La estacionalidad y los cierres pueden ser importantes al interpretar posteriormente la FPCA y los días atípicos.
+Las diferencias por calendario pueden influir en la media funcional, en la detección de perfiles poco habituales y en la interpretación de las componentes principales. Deben considerarse como **asociaciones descriptivas**, no como evidencia de que el tipo de día cause por sí solo los cambios observados.
 
-# Exportación reproducible y entrega a Marco
+## Comparación entre temporadas
+
+El dataset contiene la variable `Seasons`, que identifica invierno, primavera, verano y otoño. Su utilización permite comprobar si el nivel y la forma de la demanda presentan diferencias a lo largo del año. Para cada temporada se calcula el perfil medio horario utilizando exclusivamente sus días completamente operativos. Los tamaños de los grupos pueden diferir, ya que la exclusión de jornadas no operativas no afecta por igual a las cuatro temporadas.
 
 ```{r}
+#| label: tabla-temporadas
+
+# Estadísticos por temporada para interpretar el gráfico siguiente.
+temporadas <- c("Winter", "Spring", "Summer", "Autumn")
+nombres_temporadas <- c("Invierno", "Primavera", "Verano", "Otoño")
+perfil_temporada <- sapply(temporadas, function(s)
+  colMeans(curvas[metadatos$Temporada == s, , drop = FALSE]))
+
+knitr::kable(data.frame(
+  Temporada = nombres_temporadas,
+  Dias = sapply(temporadas, function(s) sum(metadatos$Temporada == s)),
+  Media_alquileres_diarios = round(sapply(temporadas, function(s)
+    mean(metadatos$Total_diario[metadatos$Temporada == s]))),
+  Hora_de_maxima_demanda = horas[apply(perfil_temporada, 2, which.max)]
+), row.names = FALSE, caption = "Resumen de los días operativos y la demanda por temporada")
+```
+
+```{r}
+#| label: fig-temporadas
+#| fig-width: 12
+#| fig-height: 7
+#| fig-dpi: 150
+#| fig-align: center
+#| fig-cap: "Comparación de los perfiles horarios medios de alquileres por temporada."
+
+# Comparar cuatro perfiles calculados sobre los mismos intervalos horarios.
+colores_temporadas <- c(azul, verde, naranja, "orchid4")
+png(file.path(ruta_figuras, "04_estaciones.png"),
+    width = 12, height = 7, units = "in", res = 150)
+matplot(horas, perfil_temporada, type = "l", lty = 1, lwd = 3,
+        col = colores_temporadas, xlab = "Hora del día",
+        ylab = "Alquileres medios", main = "Perfiles medios por temporada")
+legend("topleft", nombres_temporadas, col = colores_temporadas,
+       lty = 1, lwd = 3, bty = "n")
+dev.off()
+knitr::include_graphics(file.path(ruta_figuras, "04_estaciones.png"))
+```
+
+El promedio diario de alquileres es mucho menor en **invierno** (alrededor de **`r round(mean(metadatos$Total_diario[metadatos$Temporada == "Winter"]))`**) que en **verano** (alrededor de **`r round(mean(metadatos$Total_diario[metadatos$Temporada == "Summer"]))`**). Primavera y otoño presentan valores intermedios. El gráfico permite examinar si estas diferencias afectan únicamente al nivel general de los perfiles o también a la intensidad relativa de determinados intervalos horarios.
+
+Estas diferencias pueden reflejar diversos factores relacionados con las estaciones, pero aquí no se ha estimado el efecto independiente de la meteorología ni se han controlado otros posibles factores. Además, hay **`r sum(metadatos$Temporada == "Winter")` días de invierno**, **`r sum(metadatos$Temporada == "Spring")` de primavera**, **`r sum(metadatos$Temporada == "Summer")` de verano** y **`r sum(metadatos$Temporada == "Autumn")` de otoño** en la muestra final. Las comparaciones, por tanto, deben interpretarse dentro de la selección de jornadas plenamente operativas.
+
+# Exportación y verificación de los datos
+
+Los perfiles diarios y sus metadatos se guardan por separado en `data/`. Se conserva siempre el archivo fuente original. Esta separación permite reproducir la construcción de las curvas y facilita que la modelización funcional utilice exactamente las **mismas 352 jornadas y el mismo orden horario** que se han estudiado aquí.
+
+Después de exportar los CSV, se vuelven a leer y se comprueba que las dimensiones, las fechas, los valores horarios y los totales diarios se hayan conservado. Esta validación evita que un error de escritura, un cambio de orden o una columna omitida pase inadvertido en las fases posteriores.
+
+```{r}
+#| label: exportar-verificar
+
+# Escribir los archivos derivados y verificar que se puedan recuperar.
 ruta_curvas <- file.path(raiz, "data", "seoul_curvas_352x24.csv")
 ruta_meta <- file.path(raiz, "data", "seoul_metadatos_352.csv")
 
-write.csv(data.frame(Fecha = rownames(curvas), curvas,
-                     check.names = FALSE),
+write.csv(data.frame(Fecha = rownames(curvas), curvas, check.names = FALSE),
           ruta_curvas, row.names = FALSE)
 write.csv(metadatos, ruta_meta, row.names = FALSE)
 
-cat("Matriz de curvas:", ruta_curvas, "\n")
-cat("Metadatos:", ruta_meta, "\n")
+curvas_releidas <- read.csv(ruta_curvas, check.names = FALSE)
+meta_releidos <- read.csv(ruta_meta)
+stopifnot(nrow(curvas_releidas) == nrow(curvas), ncol(curvas_releidas) == 25,
+          identical(curvas_releidas$Fecha, rownames(curvas)),
+          isTRUE(all.equal(as.matrix(curvas_releidas[, -1]), curvas,
+                           check.attributes = FALSE)),
+          nrow(meta_releidos) == nrow(metadatos),
+          identical(meta_releidos$Fecha, as.character(metadatos$Fecha)),
+          isTRUE(all.equal(meta_releidos$Total_diario, metadatos$Total_diario)),
+          identical(meta_releidos$Temporada, metadatos$Temporada),
+          identical(meta_releidos$Fin_de_semana, metadatos$Fin_de_semana))
+
+knitr::kable(data.frame(
+  Archivo = c("seoul_curvas_352x24.csv", "seoul_metadatos_352.csv"),
+  Registros = c(nrow(curvas_releidas), nrow(meta_releidos)),
+  Columnas = c(ncol(curvas_releidas), ncol(meta_releidos)),
+  Verificacion = "Correcta"
+), row.names = FALSE, caption = "Archivos generados y comprobaciones de lectura")
 ```
 
-**Entregables para Marco:** matriz de **352 curvas × 24 horas**, metadatos por día (temporada, festivo, fin de semana, total), lista de días excluidos, comprobaciones de calidad y gráficos descriptivos. Los CSV generados son derivados y **no sustituyen** el archivo de datos original.
+Los dos archivos resultantes contienen **352 filas**: el primero incluye la fecha y **24 columnas horarias**; el segundo contiene la fecha y **cuatro atributos diarios**. Estos archivos derivados no sustituyen a `SeoulBikeData.csv`: se obtienen de él mediante reglas explícitas, y el proceso puede ejecutarse de nuevo desde el documento.
+
+Los cuatro gráficos descriptivos se guardan de manera independiente en `reports/figuras_analisis_preliminar_seoul/`, además de aparecer dentro del informe. Sus nombres indican el orden y el contenido, lo que facilita su localización y reutilización en el resto de la presentación académica.
+
+# Conclusiones
+
+1.  **Calidad de los datos:** el archivo original contiene 8.760 registros horarios distribuidos en 365 días completos. No se han detectado valores ausentes ni duplicaciones que impidan construir perfiles de 24 horas.
+2.  **Definición de la muestra:** se seleccionan 352 días con servicio operativo durante toda la jornada, excluyendo 12 días cerrados y uno parcialmente operativo. Se trata de una decisión metodológica transparente, que modifica la población de referencia del análisis.
+3.  **Sensibilidad al filtrado:** la media diaria pasa de aproximadamente `r round(mean(totales_originales))` a `r round(mean(totales_operativos))` alquileres. La diferencia surge de los criterios de selección y no debe interpretarse como una tendencia temporal.
+4.  **Patrones horarios:** el perfil medio no es uniforme; el máximo se registra a las `r horas[which.max(media_horaria)]`:00. Además, se observan diferencias de magnitud y forma entre días de lunes a viernes y fines de semana.
+5.  **Patrones estacionales:** el volumen medio diario varía de forma considerable entre temporadas, con mayor actividad en verano y menor en invierno. Estas diferencias descriptivas sugieren que el calendario será relevante para interpretar las curvas, pero no establecen relaciones causales.
+6.  **Preparación para el análisis funcional:** se han obtenido y verificado una matriz de 352 perfiles × 24 horas y sus correspondientes metadatos. Se dispone, por tanto, de una base común para comparar suavizados, describir la variabilidad funcional, detectar curvas atípicas y aplicar FPCA.
+
+**Limitaciones y continuidad.** El análisis se restringe a jornadas totalmente operativas y utiliza observaciones discretas en una malla horaria, sin estimar todavía funciones continuas. La posible dependencia entre días consecutivos y las diferencias estacionales también deben tenerse presentes en las etapas siguientes. La selección de bases, el suavizado, la identificación de *outliers* funcionales y las componentes principales se estudiarán en el **Caso 2**, sin presentar estas comprobaciones descriptivas como una validación anticipada de dichos métodos.
+
+En conjunto, la exploración muestra que la demanda de bicicletas depende de la hora observada y presenta diferencias importantes entre jornadas y grupos del calendario. Esta heterogeneidad hace pertinente estudiar los perfiles completos y justifica avanzar hacia técnicas de análisis de datos funcionales que permitan examinar su forma y variabilidad de manera conjunta.
