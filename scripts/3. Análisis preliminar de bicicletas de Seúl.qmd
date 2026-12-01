@@ -178,6 +178,8 @@ Antes de comparar las formas de las curvas, resulta útil conocer la escala de l
 
 # Estadísticos de los 352 días operativos
 totales_diarios <- rowSums(curvas)
+totales_originales <- vapply(por_dia, function(d) sum(d$Alquileres), numeric(1))
+totales_operativos <- totales_diarios
 media_horaria <- colMeans(curvas)
 desviacion_horaria <- apply(curvas, 2, sd)
 
