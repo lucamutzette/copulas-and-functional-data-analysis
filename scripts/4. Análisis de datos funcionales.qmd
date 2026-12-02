@@ -466,7 +466,7 @@ data.frame(
 )
 ```
 
-Las B-splines tienen una GCV media apenas un 2,65 % inferior a la de Fourier. La diferencia clara está en los extremos: a las horas 0 y 23 el error de Fourier es unas 9 veces mayor, porque la periodicidad obliga a enlazar las 24:00 con las 00:00, mientras que en los datos ambos niveles son distintos (media de 693 a las 23:00 frente a 561 a las 00:00).
+Las B-splines presentan una GCV media ligeramente inferior a la de Fourier. La diferencia es más evidente en los extremos del intervalo observado, donde el RMSE de Fourier es aproximadamente nueve veces mayor. Este resultado es compatible con la restricción de periodicidad de 24 horas, que obliga a identificar los valores de la función en las horas 0 y 24, aunque no constituye por sí solo una demostración de la causa de la discrepancia.
 
 ## Comprobación visual de los ajustes
 
@@ -748,9 +748,7 @@ legend(
 
 Las dos medias tienen formas claramente distintas:
 
-- **De lunes a viernes** la curva es **bimodal**, con un pico a las 8:00 (1.164 bicicletas) y otro más alto a las 18:00 (1.619), separados por un valle a mediodía. Los dos picos coinciden con las horas de entrada y salida del trabajo y de los centros de estudio: es el perfil de la **movilidad cotidiana** por motivos laborales.
-- **En el fin de semana** desaparece el pico de la mañana (a las 8:00 solo hay 414 bicicletas). El uso crece de forma gradual desde media mañana hasta un **máximo amplio y plano** por la tarde (1.145 a las 17:00), propio de un uso **recreativo** sin horarios fijos.
-
+El perfil bimodal observado de lunes a viernes es compatible con los horarios habituales de desplazamiento al trabajo o a los centros de estudio. En cambio, el perfil del fin de semana podría reflejar patrones de movilidad más flexibles o recreativos. El conjunto de datos no permite confirmar directamente los motivos de los desplazamientos.
 Las curvas se cruzan varias veces. El fin de semana supera a los días de lunes a viernes entre las 10:00 y las 16:45 aproximadamente, y también en las primeras horas de la madrugada, hasta las 4:30 más o menos (a las 4:00, 175 frente a 122), lo que sugiere desplazamientos nocturnos en las noches del viernes y del sábado. En las horas punta, en cambio, los días de lunes a viernes quedan claramente por encima.
 
 La media global está muy cerca de la de lunes a viernes, porque 251 de los 352 días pertenecen a ese grupo, y suaviza ligeramente sus picos. Sin embargo, es la media de dos formas distintas y no representa bien ninguno de los dos tipos de día. Esta heterogeneidad reaparecerá en la detección de atípicos y en las componentes principales.
@@ -1721,183 +1719,6 @@ Los días atípicos, ninguno de ellos de invierno, se dividen en dos grupos:
 - **días de lluvia** ($MO < 0$): tienen PC1 baja (−1.996 de media) aunque caen en primavera, verano u otoño, y se confunden con los días de invierno. La lluvia reduce el nivel igual que lo haría el frío;
 - **días de uso intenso** ($MO > 0$): tienen PC1 y PC2 altas (1.322 y 876 de media) y se sitúan arriba a la derecha. Son sobre todo fines de semana entre la primavera y el otoño, con mucha actividad en el centro del día.
 
-## Reconstrucción de las curvas con 1, 2 y 4 componentes
-
-Para comprobar cuántas componentes hacen falta realmente, reconstruimos cada curva usando solo las $q$ primeras:
-
-$$\hat{x}_i^{(q)}(t) = \hat{\mu}(t) + \sum_{k=1}^{q} f_{ik}\,\xi_k(t).$$
-
-Medimos el error de tres maneras:
-
-- **RMSE respecto a la curva suavizada**, para ver cuánto se aleja la reconstrucción de la curva que el FPCA intenta aproximar;
-- **RMSE respecto a los datos observados**, para compararlo con el error del suavizado (51 bicicletas con las B-splines);
-- **error relativo**, es decir, $\|\hat{x}_i - \hat{x}_i^{(q)}\|^2 / \|\hat{x}_i - \hat{\mu}\|^2$ sumado sobre los días: la parte de la variabilidad en torno a la media que la reconstrucción no consigue captar, que en la práctica equivale a 100 menos la varianza acumulada.
-
-```{r}
-#| label: tabla-reconstruccion
-
-# Curvas suavizadas, media y armónicos en la rejilla fina y en las horas observadas
-X_suav <- eval.fd(griglia, curve_fd)
-mu_g <- as.vector(eval.fd(griglia, pca_bici$meanfd))
-H_g <- eval.fd(griglia, pca_bici$harmonics)
-mu_h_obs <- as.vector(eval.fd(ore, pca_bici$meanfd))
-H_h <- eval.fd(ore, pca_bici$harmonics)
-F_sc <- pca_bici$scores
-
-ricostruisci <- function(q, mu, H) {
-  mu + H[, 1:q, drop = FALSE] %*% t(F_sc[, 1:q, drop = FALSE])
-}
-
-errores_rec <- do.call(rbind, lapply(1:4, function(q) {
-  R_g <- ricostruisci(q, mu_g, H_g)
-  R_h <- ricostruisci(q, mu_h_obs, H_h)
-  rmse_dia <- sqrt(colMeans((R_g - X_suav)^2))
-  data.frame(
-    Componentes = q,
-    RMSE_vs_suavizada = sqrt(mean((R_g - X_suav)^2)),
-    RMSE_mediano_por_dia = median(rmse_dia),
-    RMSE_maximo_por_dia = max(rmse_dia),
-    RMSE_vs_observada = sqrt(mean((R_h - y)^2)),
-    Error_relativo_pct = 100 * sum((R_g - X_suav)^2) / sum((X_suav - mu_g)^2)
-  )
-}))
-
-knitr::kable(
-  errores_rec,
-  digits = 1,
-  col.names = c("Componentes", "RMSE vs curva suavizada", "RMSE mediano por día",
-                "RMSE máximo por día", "RMSE vs datos observados", "Error relativo (%)"),
-  caption = "Error de reconstrucción según el número de componentes"
-)
-```
-
-```{r}
-#| label: fig-reconstruccion
-#| fig-width: 12
-#| fig-height: 8
-#| fig-dpi: 150
-
-# Tres días de ejemplo: la mediana funcional, el fin de semana con PC2 máxima
-# y el día peor reconstruido con cuatro componentes
-rmse_q4 <- sqrt(colMeans((ricostruisci(4, mu_g, H_g) - X_suav)^2))
-dias_rec <- c(
-  median_index,
-  weekend[which.max(F_sc[weekend, 2])],
-  which.max(rmse_q4)
-)
-etiquetas_rec <- c("Mediana funcional", "Fin de semana (PC2 máxima)", "Peor reconstruido (4 comp.)")
-colores_q <- c("1" = "#C2410C", "2" = "#7C3AED", "4" = "#15803D")
-
-op <- par(mfrow = c(1, 3), mar = c(4, 4.5, 4, 1))
-for (j in seq_along(dias_rec)) {
-  d <- dias_rec[j]
-  rec <- sapply(c(1, 2, 4), function(q) ricostruisci(q, mu_g, H_g)[, d])
-  plot(
-    ore, y[, d], pch = 16, cex = 0.8, col = "gray35",
-    ylim = range(y[, d], X_suav[, d], rec),
-    xlab = "Hora del día", ylab = "Bicicletas alquiladas", xaxt = "n",
-    main = paste0(etiquetas_rec[j], "\n", metadatos$Fecha[d], " (",
-                  dia_semana_es(metadatos$Fecha[d]), ")")
-  )
-  axis(1, at = seq(0, 23, by = 3))
-  lines(griglia, X_suav[, d], col = "steelblue4", lwd = 2.5)
-  for (m in 1:3) lines(griglia, rec[, m], col = colores_q[m], lwd = 1.8, lty = m + 1)
-  if (j == 1) legend(
-    "topleft", bty = "n", cex = 0.85,
-    legend = c("Observado", "Curva suavizada", "1 componente", "2 componentes", "4 componentes"),
-    col = c("gray35", "steelblue4", colores_q), pch = c(16, NA, NA, NA, NA),
-    lty = c(NA, 1, 2, 3, 4), lwd = c(NA, 2.5, 1.8, 1.8, 1.8)
-  )
-}
-par(op)
-```
-
-Los tres paneles muestran tres días elegidos para ilustrar casos distintos: la mediana funcional (jueves 29 de marzo de 2018), el fin de semana con mayor PC2 (domingo 13 de mayo de 2018) y el día peor reconstruido con cuatro componentes (martes 22 de mayo de 2018, festivo).
-
-- **Con una componente** solo se reconstruye el nivel: cada día es la media «escalada» hacia arriba o hacia abajo. El error relativo es del 17,6 % y el RMSE respecto a los datos, de 233 bicicletas. El fallo se ve claramente en el domingo, al que la reconstrucción le impone un pico matinal propio de un día laborable que en realidad no existe.
-- **Con dos componentes** ya se distinguen los días de lunes a viernes y el fin de semana: el domingo pierde el pico de las 8:00 y gana el máximo de la tarde. El error relativo se reduce a la mitad (8,9 %).
-- **Con cuatro componentes** el error relativo baja al 2 % y el RMSE respecto a los datos, a 97 bicicletas, menos del doble del error del suavizado (51). El RMSE mediano por día es de solo 42 bicicletas, así que para un día típico la reconstrucción prácticamente se superpone a la curva suavizada.
-
-El error restante se concentra en unos pocos días de forma inusual. El peor es el 22 de mayo de 2018, uno de los días atípicos del MS-Plot (uso alto hasta las 13:00 y casi nulo a partir de las 15:00 por la lluvia). De los diez días peor reconstruidos, seis son atípicos del MS-Plot. Es un resultado coherente: las componentes describen las formas recurrentes, y un día atípico es, por definición, uno que no sigue ninguna de ellas.
-
-## Rotación varimax
-
-Los armónicos sin rotar son óptimos para explicar la varianza, pero su interpretación puede resultar incómoda. El primero mezcla todas las horas, y los demás son contrastes en los que cada franja horaria aparece en varias componentes. La **rotación varimax** sustituye los cuatro armónicos por otros cuatro que generan el mismo subespacio, es decir, con la misma varianza total y las mismas curvas reconstruidas. Pero los elige de modo que cada uno sea grande en pocas horas y cercano a cero en las demás, es decir, que se concentre en una **franja horaria**.
-
-```{r}
-#| label: varimax
-
-pca_varimax <- varmx.pca.fd(pca_bici)
-
-# La rotación conserva la varianza total del subespacio
-stopifnot(abs(sum(pca_varimax$varprop) - sum(pca_bici$varprop)) < 1e-3)
-```
-
-```{r}
-#| label: fig-varimax
-#| fig-width: 12
-#| fig-height: 9
-#| fig-dpi: 150
-
-op <- par(
-  mfrow = c(2, 2),
-  mar = c(4, 4.5, 3, 1.5)
-)
-
-for (k in 1:4) {
-
-  plot(
-    pca_varimax$harmonics[k],
-    main = sprintf(
-      "Armónico rotado %d (%.2f%%)",
-      k, pca_varimax$varprop[k] * 100
-    ),
-    xlab = "Hora del día",
-    ylab = "Valor de la autofunción",
-    col = "steelblue4",
-    lwd = 2.5,
-    xaxt = "n"
-  )
-
-  axis(1, at = seq(0, 23, by = 3))
-
-  abline(h = 0, col = "gray50", lty = 2, lwd = 1.2)
-}
-
-par(op)
-```
-
-```{r}
-#| label: tabla-varimax-grupos
-
-media_vmx <- aggregate(
-  pca_varimax$scores,
-  by = list(Estacion = scores$Temporada, Tipo = scores$Tipo),
-  FUN = mean
-)
-names(media_vmx)[3:6] <- paste0("RC", 1:4)
-media_vmx[, 3:6] <- round(media_vmx[, 3:6])
-knitr::kable(media_vmx,
-  col.names = c("Estación", "Tipo de día", paste0("RC", 1:4)),
-  caption = "Puntuación media de las componentes rotadas por estación y tipo de día")
-```
-
-La varianza total no cambia (98,07 %), pero se reparte de forma mucho más equilibrada: 41,11 %, 25,79 %, 15,00 % y 16,17 %, frente a 82,51 %, 8,66 %, 4,44 % y 2,47 % antes de la rotación. Ya no existe una componente de «nivel» separada: el nivel se reparte entre las franjas horarias. Cada armónico rotado corresponde a una franja:
-
-- **RC1: noche y madrugada** (aproximadamente de 19:00 a 2:00, con el máximo a las 20:00–21:00);
-- **RC2: horas centrales** (aproximadamente de 10:00 a 17:00, con el máximo a las 14:00);
-- **RC3: pico de la mañana** (aproximadamente de 6:00 a 9:00, con el máximo a las 8:00);
-- **RC4: pico de la tarde** (aproximadamente de 15:00 a 19:00, con el mínimo a las 18:00). Tiene signo negativo, de modo que una puntuación **alta** en RC4 indica un pico de la tarde **débil**.
-
-La tabla de puntuaciones medias permite leer cada grupo de días franja a franja:
-
-- **Mañana (RC3)**: es positiva de lunes a viernes en primavera, verano y otoño (hasta 903 en verano) y negativa en todos los fines de semana. El pico de las 8:00 es el rasgo distintivo de los días laborables.
-- **Horas centrales (RC2)**: es más alta en fin de semana que de lunes a viernes dentro de la misma estación; por ejemplo, 1.222 frente a 567 en otoño. El fin de semana desplaza el uso hacia el centro del día.
-- **Noche y madrugada (RC1)**: los valores más altos se dan en verano (1.560 de lunes a viernes y 1.367 en fin de semana), cuando las noches cálidas prolongan el uso de la bicicleta.
-- **Pico de la tarde (RC4)**: el pico más marcado (puntuaciones más negativas) aparece de lunes a viernes en verano y otoño (−647 y −615); el más débil, en invierno (962 y 1.197).
-- **Invierno**: tiene puntuaciones bajas en RC1, RC2 y RC3 y altas en RC4, es decir, poco uso en **todas** las franjas horarias, tanto de lunes a viernes como en fin de semana.
-
-Las dos soluciones son complementarias. La no rotada separa con claridad **nivel** y **forma** y cuantifica el peso de cada aspecto; la rotada es más inmediata de leer, porque cada componente responde a la pregunta «¿cuánto se usó la bicicleta en esta franja horaria?».
 
 # Conclusiones
 

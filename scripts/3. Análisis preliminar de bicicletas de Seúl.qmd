@@ -374,7 +374,7 @@ knitr::kable(data.frame(
 
 Los dos archivos resultantes contienen **352 filas**: el primero incluye la fecha y **24 columnas horarias**; el segundo contiene la fecha y **cuatro atributos diarios**. Estos archivos derivados no sustituyen a `SeoulBikeData.csv`: se obtienen de él mediante reglas explícitas, y el proceso puede ejecutarse de nuevo desde el documento.
 
-Los cuatro gráficos descriptivos se guardan de manera independiente en `reports/figuras_analisis_preliminar_seoul/`, además de aparecer dentro del informe. Sus nombres indican el orden y el contenido, lo que facilita su localización y reutilización en el resto de la presentación académica.
+Los cuatro gráficos descriptivos se guardan de manera independiente en `reports/figures/caso2_preliminar/`, además de aparecer dentro del informe. Sus nombres indican el orden y el contenido, lo que facilita su localización y reutilización en el resto de la presentación académica.
 
 # Conclusiones
 
