@@ -1,7 +1,7 @@
 ---
 title: "Análisis preliminar — Seoul Bike Sharing Demand"
 subtitle: "Calidad de los datos, construcción de curvas diarias y exploración descriptiva"
-author: "Luca Mutzette · Michele Sciarra · Marco Sotgiu"
+author: "Luca Mutzette - Michele Sciarra - Marco Sotgiu"
 date: today
 lang: es
 format:

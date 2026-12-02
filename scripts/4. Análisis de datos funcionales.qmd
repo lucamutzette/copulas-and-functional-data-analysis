@@ -34,40 +34,45 @@ Cada día es una observación funcional: 24 valores de alquileres, uno por cada 
 #| message: false
 
 library(fda)
+# Exportación automática de las figuras.
+raiz <- if (dir.exists("../data")) ".." else "."
 
-# Exportación automática de las figuras al repositorio.
-carpeta_reports <- if (dir.exists("../data")) {
-  "../reports"
-} else {
-  "reports"
-}
+carpeta_figuras <- file.path(
+  raiz, "reports", "figures", "caso2"
+)
 
-carpeta_figuras <- file.path(carpeta_reports, "figures", "caso2")
+dir.create(
+  carpeta_figuras,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
 
-dir.create(carpeta_figuras, recursive = TRUE, showWarnings = FALSE)
-stopifnot(dir.exists(carpeta_figuras))
+carpeta_figuras <- normalizePath(
+  carpeta_figuras,
+  mustWork = TRUE
+)
 
-carpeta_figuras <- normalizePath(carpeta_figuras, mustWork = TRUE)
-
-# Conservar el hook original para mostrar las figuras en el HTML.
-hook_grafico_original <- knitr::knit_hooks$get("plot")
-
-knitr::knit_hooks$set(plot = function(x, options) {
-  for (archivo in x) {
-    if (!file.exists(archivo)) {
-      stop("No se encuentra la figura generada: ", archivo)
+knitr::opts_chunk$set(
+  dev = "png",
+  fig.process = function(path) {
+    destino <- file.path(
+      carpeta_figuras,
+      basename(path)
+    )
+    
+    copiado <- file.copy(
+      path,
+      destino,
+      overwrite = TRUE
+    )
+    
+    if (!all(copiado)) {
+      stop("Error al exportar la figura: ", path)
     }
-
-    destino <- file.path(carpeta_figuras, basename(archivo))
-
-    if (!file.copy(archivo, destino, overwrite = TRUE)) {
-      stop("No se pudo copiar la figura: ", archivo)
-    }
+    
+    return(path)
   }
-
-  hook_grafico_original(x, options)
-})
-
+)
 options(OutDec = ",")
 
 curvas <- read.csv("../data/seoul_curvas_352x24.csv", check.names = FALSE)
