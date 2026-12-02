@@ -759,8 +759,7 @@ legend(
 
 Las dos medias tienen formas claramente distintas:
 
-El perfil bimodal observado de lunes a viernes es compatible con los horarios habituales de desplazamiento al trabajo o a los centros de estudio. En cambio, el perfil del fin de semana podría reflejar patrones de movilidad más flexibles o recreativos. El conjunto de datos no permite confirmar directamente los motivos de los desplazamientos.
-Las curvas se cruzan varias veces. El fin de semana supera a los días de lunes a viernes entre las 10:00 y las 16:45 aproximadamente, y también en las primeras horas de la madrugada, hasta las 4:30 más o menos (a las 4:00, 175 frente a 122), lo que sugiere desplazamientos nocturnos en las noches del viernes y del sábado. En las horas punta, en cambio, los días de lunes a viernes quedan claramente por encima.
+El perfil bimodal observado de lunes a viernes es compatible con los horarios habituales de desplazamiento al trabajo o a los centros de estudio. En cambio, el perfil del fin de semana podría reflejar patrones de movilidad más flexibles o recreativos. El conjunto de datos no permite confirmar directamente los motivos de los desplazamientos. Las curvas se cruzan varias veces. El fin de semana supera a los días de lunes a viernes entre las 10:00 y las 16:45 aproximadamente, y también en las primeras horas de la madrugada, hasta las 4:30 más o menos (a las 4:00, 175 frente a 122), lo que sugiere desplazamientos nocturnos en las noches del viernes y del sábado. En las horas punta, en cambio, los días de lunes a viernes quedan claramente por encima.
 
 La media global está muy cerca de la de lunes a viernes, porque 251 de los 352 días pertenecen a ese grupo, y suaviza ligeramente sus picos. Sin embargo, es la media de dos formas distintas y no representa bien ninguno de los dos tipos de día. Esta heterogeneidad reaparecerá en la detección de atípicos y en las componentes principales.
 
@@ -1271,8 +1270,7 @@ ggplot() +
   )
 ```
 
-El boxplot funcional no detecta ninguna curva atípica, resultado que coincide con la implementación de fdaoutlier. La región central es amplia debido a la heterogeneidad de los perfiles, y la valla inferior presenta valores negativos. Esto limita la capacidad del método para detectar perfiles de demanda reducida. Por ello, complementamos el análisis con el MS-Plot, que permite examinar también las diferencias de forma.
-## Atípicos de forma: MS-Plot
+El boxplot funcional no detecta ninguna curva atípica, resultado que coincide con la implementación de fdaoutlier. La región central es amplia debido a la heterogeneidad de los perfiles, y la valla inferior presenta valores negativos. Esto limita la capacidad del método para detectar perfiles de demanda reducida. Por ello, complementamos el análisis con el MS-Plot, que permite examinar también las diferencias de forma. \## Atípicos de forma: MS-Plot
 
 El MS-Plot detecta también los atípicos de forma. Para cada curva se calcula la atipicidad direccional $O_i(t) = (x_i(t) - m(t)) / \mathrm{MAD}(F_t)$, de la que se obtienen:
 
@@ -1286,11 +1284,11 @@ Son atípicas las curvas cuya distancia de Mahalanobis robusta en el plano $(MO_
 #| fig-width: 11
 #| fig-height: 7
 #| fig-dpi: 150
-
 ms_result <- fdaoutlier::msplot(
   dts = mat_curve,
   plot = TRUE,
   seed = 123,
+  return_mvdir = TRUE,
   plot_title = "Diagrama magnitud-forma (MS-Plot)",
   xlabel = "Atipicidad media (MO)",
   ylabel = "Variabilidad de la atipicidad (VO)",
@@ -1298,7 +1296,7 @@ ms_result <- fdaoutlier::msplot(
   show_legend = TRUE
 )
 
-outlier_ms <- ms_result$outliers_index
+outlier_ms <- ms_result$outliers
 stopifnot(!is.null(outlier_ms))
 
 cat("Curvas atípicas (MS-Plot):", length(outlier_ms), "\n")
@@ -1728,7 +1726,6 @@ Los días atípicos, ninguno de ellos de invierno, se dividen en dos grupos:
 
 - **días de lluvia** ($MO < 0$): tienen PC1 baja (−1.996 de media) aunque caen en primavera, verano u otoño, y se confunden con los días de invierno. La lluvia reduce el nivel igual que lo haría el frío;
 - **días de uso intenso** ($MO > 0$): tienen PC1 y PC2 altas (1.322 y 876 de media) y se sitúan arriba a la derecha. Son sobre todo fines de semana entre la primavera y el otoño, con mucha actividad en el centro del día.
-
 
 # Conclusiones y limitaciones
 

@@ -328,7 +328,8 @@ paleta_estaciones <- c(
   Autumn = "#DC2626"
 )
 
-colores_temporadas <- unname(paleta_estaciones[temporadas])png(file.path(ruta_figuras, "04_estaciones.png"),
+colores_temporadas <- unname(paleta_estaciones[temporadas])
+png(file.path(ruta_figuras, "04_estaciones.png"),
     width = 12, height = 7, units = "in", res = 150)
 matplot(horas, perfil_temporada, type = "l", lty = 1, lwd = 3,
         col = colores_temporadas, xlab = "Hora del día",
