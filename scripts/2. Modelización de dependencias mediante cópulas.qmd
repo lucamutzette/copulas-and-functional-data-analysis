@@ -52,6 +52,37 @@ library(fGarch)
 library(flexsurv)
 library(sn)
 
+# Exportación de las figuras al repositorio, sin repetir cálculos.
+# Desde scripts/ o desde la raíz, se usa reports/figures/caso1.
+carpeta_reports <- if (dir.exists("../reports") && dir.exists("../data")) {
+  "../reports"
+} else if (dir.exists("reports")) {
+  "reports"
+} else if (dir.exists("../data")) {
+  "../reports"
+} else {
+  "reports"
+}
+carpeta_figuras <- file.path(carpeta_reports, "figures", "caso1")
+dir.create(carpeta_figuras, recursive = TRUE, showWarnings = FALSE)
+stopifnot(dir.exists(carpeta_figuras))
+carpeta_figuras <- normalizePath(carpeta_figuras, mustWork = TRUE)
+
+# Conservar el hook original para que las figuras sigan en el HTML.
+hook_grafico_original <- knitr::knit_hooks$get("plot")
+knitr::knit_hooks$set(plot = function(x, options) {
+  for (archivo in x) {
+    if (!file.exists(archivo)) {
+      stop("No se encuentra la figura generada: ", archivo)
+    }
+    destino <- file.path(carpeta_figuras, basename(archivo))
+    if (!file.copy(archivo, destino, overwrite = TRUE)) {
+      stop("No se pudo copiar la figura: ", archivo)
+    }
+  }
+  hook_grafico_original(x, options)
+})
+
 # Función común para los cuatro diagnósticos de cualquier marginal.
 # Cada llamada recibe el objeto ajustado, el nombre del modelo y el eje X.
 grafico_marginal <- function(ajuste, nombre, etiqueta_x, breaks = 50) {
@@ -643,6 +674,8 @@ hist(alcohol, breaks = 50, probability = TRUE,
 par(op)
 ```
 
+El histograma concentra la mayor frecuencia cerca de 9,4–9,5 % vol., con una segunda zona de concentración alrededor de 10,5–11 y una cola derecha que llega casi al 15 %. El descenso hacia valores altos no es simétrico respecto al pico principal; además, las barras irregulares reflejan la concentración de mediciones en determinados valores.
+
 ```{r}
 #| label: ajuste-marginal-alcohol
 
@@ -672,6 +705,8 @@ El modelo preferido por BIC es **`r tabla_alc$Distribucion[1]`**. Se representan
 grafico_marginal(fit_norm_alc, "Normal", "Alcohol (% vol.)", breaks = 35)
 ```
 
+La densidad Normal sitúa el máximo cerca de 10,4 y queda muy por debajo del pico empírico alrededor de 9,5. En la CDF, la curva teórica supera a la empírica por debajo de aproximadamente 9,3 y queda por debajo entre 9,6 y 10,8. El Q-Q (cuantiles teóricos en X y empíricos en Y) muestra puntos por encima de la diagonal en ambos extremos, con una curvatura acusada. El P-P confirma la desviación: las probabilidades empíricas superan a las teóricas en buena parte de la zona central. La simetría Normal no recoge adecuadamente la forma observada.
+
 ```{r}
 #| label: fig-ajuste-lognormal-alcohol
 #| fig-width: 12
@@ -682,6 +717,8 @@ grafico_marginal(fit_norm_alc, "Normal", "Alcohol (% vol.)", breaks = 35)
 # Diagnóstico de la distribución Lognormal.
 grafico_marginal(fit_lnorm_alc, "Lognormal", "Alcohol (% vol.)", breaks = 35)
 ```
+
+La Lognormal recoge mejor la asimetría y prolonga la cola derecha, pero sigue desplazando el máximo respecto al pico empírico cercano a 9,5 y suaviza las concentraciones locales. La CDF teórica queda por debajo de la empírica en buena parte del tramo 9,5–10,7 y ligeramente por encima alrededor de 11,5–12,5. En el Q-Q disminuye la curvatura de la cola alta respecto a la Normal, aunque persisten escalones y desviaciones en los extremos. El P-P mantiene un arco por encima de la diagonal en probabilidades intermedias, por lo que la mejora relativa no elimina la discrepancia central.
 
 ```{r}
 #| label: fig-ajuste-gamma-alcohol
@@ -694,7 +731,7 @@ grafico_marginal(fit_lnorm_alc, "Lognormal", "Alcohol (% vol.)", breaks = 35)
 grafico_marginal(fit_gamma_alc, "Gamma", "Alcohol (% vol.)", breaks = 35)
 ```
 
-El Q-Q identifica desviaciones de cuantiles (especialmente en las colas), mientras que el P-P comprueba la correspondencia de probabilidades acumuladas. Una recta visualmente cercana en la zona central no basta para afirmar que la distribución describe bien todos los extremos.
+La Gamma también representa el soporte positivo y una cola derecha, pero su densidad no alcanza el pico empírico ni recoge las acumulaciones secundarias. La CDF muestra exceso de probabilidad teórica en la parte baja y defecto alrededor de 9,5–10,7. En el Q-Q, los cuantiles empíricos de ambos extremos tienden a quedar por encima de los teóricos, con desviaciones superiores más visibles que en la Lognormal. El P-P conserva un patrón arqueado en la zona intermedia; el cambio de familia no resuelve el desajuste causado por la forma empírica.
 
 ```{r}
 #| label: gof-marginal-alcohol
@@ -712,7 +749,7 @@ knitr::kable(tabla_gof_alc, digits = 5,
 gof_alc$chisqtable
 ```
 
-**Elección operativa: Lognormal.** En el Render presenta los menores AIC (3968,55) y BIC (3978,98), pero el chi-cuadrado es 470,5106 y su p-valor aparece redondeado a cero. Las tres candidatas son rechazadas. Por ejemplo, hasta 9,1 se observan 49 valores frente a 128,85 esperados por la Lognormal, y en el intervalo siguiente 65 frente a 26,83. Se mantiene la mejor aproximación relativa, sin afirmar un buen ajuste absoluto.
+**Elección operativa: Lognormal.** En el Render presenta los menores AIC (3968,55) y BIC (3978,98), pero el chi-cuadrado es 470,5106 y su p-valor aparece redondeado a cero. Las tres candidatas son rechazadas. Por ejemplo, hasta 9,1 se observan 49 valores frente a 128,85 esperados por la Lognormal, y en el intervalo siguiente 65 frente a 26,83. La Lognormal reduce las desviaciones de cuantiles altos frente a la Normal y la Gamma, pero el pico y el P-P siguen mostrando discrepancias. Se mantiene la mejor aproximación relativa, sin afirmar un buen ajuste absoluto.
 
 ## Marginal 2: Densidad (`densidad`)
 
@@ -733,6 +770,8 @@ hist(densidad.kg, breaks = 50, probability = TRUE,
      cex.main = 1.2, cex.lab = 1.1)
 par(op)
 ```
+
+La distribución en kg/m³ es aproximadamente unimodal, con máxima concentración alrededor de 996–997 y la mayor parte de los valores entre 994 y 999. Se observan valores aislados cerca de 990 y 1004; la forma de campana motiva las alternativas simétricas, pero la presencia de extremos aconseja comparar sus colas.
 
 ```{r}
 #| label: ajuste-marginal-densidad
@@ -769,6 +808,8 @@ El BIC de las distribuciones ajustadas favorece **`r tabla_den$Distribucion[1]`*
 grafico_marginal(fit_norm_den, "Normal", "Densidad (kg/m³)")
 ```
 
+La Normal reproduce la localización central, aunque su pico es algo más bajo que las barras más altas y sus colas son relativamente ligeras. Las CDF casi coinciden, con diferencias pequeñas alrededor de 994–995 y 998–999. En el Q-Q, los cuantiles empíricos bajos quedan por debajo de los teóricos y los altos por encima, indicando extremos más dispersos de lo previsto por la Normal. El P-P se aproxima a la diagonal, con leves desviaciones sistemáticas en probabilidades intermedias. El buen ajuste central no resuelve el problema de las colas.
+
 ```{r}
 #| label: fig-ajuste-student-densidad
 #| fig-width: 12
@@ -780,6 +821,8 @@ grafico_marginal(fit_norm_den, "Normal", "Densidad (kg/m³)")
 grafico_marginal(fit_t_den, "Student-t", "Densidad (kg/m³)")
 ```
 
+La Student-t aumenta la concentración central y asigna más masa a las colas que la Normal, aproximándose mejor al histograma. La CDF ajustada y la empírica prácticamente se superponen en la parte central. En el Q-Q la alineación mejora, aunque los puntos más bajos quedan por encima de la diagonal y los más altos por debajo: los extremos teóricos son más alejados que los observados. El P-P es casi lineal, con pequeñas diferencias intermedias. La flexibilidad adicional mejora el diagnóstico visual, pero debe valorarse junto con la penalización por parámetros.
+
 ```{r}
 #| label: fig-ajuste-logistica-densidad
 #| fig-width: 12
@@ -790,6 +833,8 @@ grafico_marginal(fit_t_den, "Student-t", "Densidad (kg/m³)")
 # Diagnóstico de Logística.
 grafico_marginal(fit_logis_den, "Logística", "Densidad (kg/m³)")
 ```
+
+La Logística describe bien la campana central y aporta colas más pesadas que la Normal; no reproduce exactamente las barras más altas cerca de 996–997. Las CDF se superponen casi en todo el intervalo, con pequeñas separaciones en las transiciones hacia las colas. El Q-Q se ajusta a la diagonal en el centro, pero los cuantiles teóricos más extremos exceden la dispersión de los empíricos (puntos por encima a la izquierda y por debajo a la derecha). El P-P muestra una aproximación estrecha a la diagonal. Estos resultados son compatibles con una buena aproximación central, no con un ajuste exacto de toda la distribución.
 
 ```{r}
 #| label: gof-marginal-densidad
@@ -806,7 +851,7 @@ knitr::kable(tabla_gof_den, digits = 5,
 gof_den$chisqtable
 ```
 
-**Elección operativa: Logística**, con AIC 5525,95 y BIC 5536,37, ambos menores que los de Student-t y Normal. El chi-cuadrado es 49,24553 (p = 0,00176), por lo que se rechaza al 5 %. Se mantiene la distribución seleccionada como mejor aproximación relativa, teniendo en cuenta sus discrepancias.
+**Elección operativa: Logística**, con AIC 5525,95 y BIC 5536,37, ambos menores que los de Student-t y Normal. El chi-cuadrado es 49,24553 (p = 0,00176), por lo que se rechaza al 5 %. Se mantiene la distribución seleccionada por BIC: los gráficos muestran una mejora de la forma central frente a la Normal, pero el Q-Q revela discrepancias en los extremos que pueden trasladarse a la simulación de densidades.
 
 ## Marginal 3: Acidez fija (`acidez`)
 
@@ -827,6 +872,8 @@ hist(acidez, breaks = 50, probability = TRUE,
      cex.main = 1.2, cex.lab = 1.1)
 par(op)
 ```
+
+El histograma muestra un máximo alrededor de 7 g/dm³ y una cola derecha larga, con valores que alcanzan aproximadamente 16 g/dm³. La mayor concentración entre 6 y 9 contrasta con la dispersión de los valores altos; esta asimetría justifica comparar distribuciones positivas de distinta flexibilidad.
 
 ```{r}
 #| label: ajuste-marginal-acidez
@@ -872,6 +919,8 @@ La familia preferida según el BIC recalculado es **`r tabla_aci$Distribucion[1]
 grafico_marginal(fit_norm_aci, "Normal", "Acidez fija (g/dm³)")
 ```
 
+La Normal suaviza el pico cercano a 7 y sitúa su máximo más a la derecha; no representa bien la asimetría del histograma. La CDF teórica está por encima de la empírica en el extremo bajo, por debajo alrededor de 7–9 y nuevamente por encima en la parte alta. El Q-Q presenta curvatura, con cuantiles empíricos extremos superiores a los teóricos, especialmente en la cola derecha. El P-P se sitúa por encima de la diagonal durante buena parte del intervalo central. La forma simétrica es insuficiente para esta variable.
+
 ```{r}
 #| label: fig-ajuste-lognormal-acidez
 #| fig-width: 12
@@ -882,6 +931,8 @@ grafico_marginal(fit_norm_aci, "Normal", "Acidez fija (g/dm³)")
 # Diagnóstico de Lognormal.
 grafico_marginal(fit_lnorm_aci, "Lognormal", "Acidez fija (g/dm³)")
 ```
+
+La Lognormal desplaza el máximo hacia la concentración empírica y representa la cola derecha mejor que la Normal, aunque el pico sigue siendo más bajo que varias barras. Las CDF se acercan, con la empírica ligeramente por encima de la teórica alrededor de 7–9 y por debajo en parte del tramo alto. En el Q-Q mejora la alineación central, pero varios cuantiles altos quedan por encima de la diagonal. El P-P todavía presenta un arco positivo en probabilidades intermedias. La asimetría mejora la aproximación sin eliminar las diferencias de forma.
 
 ```{r}
 #| label: fig-ajuste-gamma-acidez
@@ -894,6 +945,8 @@ grafico_marginal(fit_lnorm_aci, "Lognormal", "Acidez fija (g/dm³)")
 grafico_marginal(fit_gamma_aci, "Gamma", "Acidez fija (g/dm³)")
 ```
 
+La Gamma recoge la asimetría positiva, pero el máximo teórico es más suave y algo desplazado respecto a la concentración empírica. En la CDF se observa una separación alrededor de 7–9, donde la acumulación empírica es mayor, y otra de signo contrario en la parte alta. El Q-Q muestra desviaciones crecientes de los cuantiles altos por encima de la diagonal, más acusadas que con la Lognormal. El P-P confirma el exceso de probabilidad empírica en el centro. La cola derecha de esta parametrización no reproduce bien todos los cuantiles altos.
+
 ```{r}
 #| label: fig-ajuste-gamma-generalizada-acidez
 #| fig-width: 12
@@ -904,6 +957,8 @@ grafico_marginal(fit_gamma_aci, "Gamma", "Acidez fija (g/dm³)")
 # Diagnóstico de Gamma generalizada.
 grafico_marginal(fit_ggamma_aci, "Gamma generalizada", "Acidez fija (g/dm³)")
 ```
+
+La Gamma generalizada se aproxima mejor al perfil asimétrico del histograma, aunque suaviza el pico y las irregularidades locales. Su CDF se acerca a la empírica en casi todo el recorrido, con pequeñas diferencias alrededor de 7–9. En el Q-Q los cuantiles centrales siguen de cerca la diagonal, mientras que los mayores cuantiles teóricos superan a los empíricos (puntos por debajo al final). El P-P mejora la alineación respecto a las otras familias, aunque conserva desviaciones pequeñas en probabilidades intermedias. La mayor flexibilidad mejora el ajuste relativo, pero el extremo superior sigue siendo una limitación.
 
 ```{r}
 #| label: gof-marginal-acidez
@@ -920,7 +975,7 @@ knitr::kable(tabla_gof_aci, digits = 6,
 gof_aci$chisqtable
 ```
 
-**Elección operativa: Gamma generalizada.** Presenta los menores AIC (5159,28) y BIC (5174,92), con convergencia del ajuste. Reduce el chi-cuadrado a 57,52024 frente a 98,17481 de la Lognormal, pero también se rechaza al 5 % (p = 0,000017). Se observan diferencias en la cola derecha y en intervalos centrales; por ejemplo, hasta 7,8 se cuentan 88 observaciones en el intervalo frente a 71,38 esperadas. Se conserva como aproximación, no como ajuste exacto.
+**Elección operativa: Gamma generalizada.** Presenta los menores AIC (5159,28) y BIC (5174,92), con convergencia del ajuste. Reduce el chi-cuadrado a 57,52024 frente a 98,17481 de la Lognormal, pero también se rechaza al 5 % (p = 0,000017). Se observan diferencias en la cola derecha y en intervalos centrales; por ejemplo, hasta 7,8 se cuentan 88 observaciones en el intervalo frente a 71,38 esperadas. La mejora en CDF y P-P justifica la selección relativa; el Q-Q advierte de cuantiles superiores teóricos demasiado alejados. Se conserva como aproximación, no como ajuste exacto.
 
 ## Marginal 4: pH (`ph`)
 
@@ -941,6 +996,8 @@ hist(ph, breaks = 50, probability = TRUE,
      cex.main = 1.2, cex.lab = 1.1)
 par(op)
 ```
+
+El histograma es unimodal, con la mayor concentración entre 3,2 y 3,4 y un máximo cercano a 3,3. La forma es aproximadamente simétrica en el centro, con observaciones aisladas cerca de 2,7 y 4,0; la extensión hacia valores altos motiva examinar tanto colas pesadas como una posible asimetría.
 
 ```{r}
 #| label: ajuste-marginal-ph
@@ -986,6 +1043,8 @@ En la comparación previa, **AIC prefirió la Student-t por una diferencia peque
 grafico_marginal(fit_norm_ph, "Normal", "pH")
 ```
 
+La Normal describe la forma central, aunque la densidad suaviza las barras más altas y asigna poca masa a algunos valores alejados. La CDF teórica y la empírica están próximas, con ligeras separaciones alrededor de 3,2–3,5. El Q-Q muestra una buena alineación central, pero los cuantiles empíricos altos se sitúan por encima de los teóricos, especialmente cerca de 4. El P-P sigue aproximadamente la diagonal con pequeños escalones asociados a valores repetidos. Los extremos altos son la principal discrepancia visual.
+
 ```{r}
 #| label: fig-ajuste-student-ph
 #| fig-width: 12
@@ -996,6 +1055,8 @@ grafico_marginal(fit_norm_ph, "Normal", "pH")
 # Diagnóstico de Student-t.
 grafico_marginal(fit_t_ph, "Student-t", "pH")
 ```
+
+La Student-t aproxima el pico central y sus colas más pesadas permiten acercarse a los valores altos. La CDF casi se superpone a la empírica; las diferencias centrales son pequeñas. El Q-Q es prácticamente lineal en gran parte del intervalo, aunque los valores más bajos y varios altos se apartan de la diagonal por encima de ella. El P-P muestra escasa desviación de la diagonal, con escalones por la precisión del pH. La mejora visual debe compararse con el coste de un tercer parámetro.
 
 ```{r}
 #| label: fig-ajuste-logistica-ph
@@ -1008,6 +1069,8 @@ grafico_marginal(fit_t_ph, "Student-t", "pH")
 grafico_marginal(fit_logis_ph, "Logística", "pH")
 ```
 
+La Logística reproduce bien el pico y la dispersión central, con una curva de densidad que sigue el histograma de manera razonable. Las CDF casi coinciden en todo el intervalo observado. El Q-Q presenta una zona central muy alineada; los cuantiles bajos se sitúan por encima de la diagonal y algunos altos también, con diferencias localizadas en los extremos. El P-P se mantiene cerca de la diagonal sin una curvatura importante. Con dos parámetros, ofrece una aproximación central comparable a la Student-t.
+
 ```{r}
 #| label: fig-ajuste-skew-normal-ph
 #| fig-width: 12
@@ -1018,6 +1081,8 @@ grafico_marginal(fit_logis_ph, "Logística", "pH")
 # Diagnóstico de Skew-normal.
 grafico_marginal(fit_sn_ph, "Skew-normal", "pH")
 ```
+
+La Skew-normal se ajusta a la campana central y permite una asimetría leve, aunque no alcanza todas las alturas locales del histograma. La CDF se aproxima estrechamente a la empírica, con pequeñas diferencias en la transición central. El Q-Q conserva una buena alineación en el centro, pero los cuantiles empíricos altos se elevan sobre los teóricos, especialmente en el extremo cercano a 4. El P-P es casi diagonal y no evidencia una mejora central clara respecto a la Logística. El parámetro de asimetría adicional no resuelve por sí solo las discrepancias de cola.
 
 ```{r}
 #| label: gof-marginal-ph
@@ -1063,7 +1128,7 @@ seleccion_marginales <- data.frame(
 knitr::kable(seleccion_marginales, digits = 5,
              caption = "Modelos marginales operativos y parámetros estimados")
 
-# Verificación visible: detectar si alguna selección operativa NO coincide
+# Verificación interna: detectar si alguna selección operativa NO coincide
 # con la preferida según BIC; requiere una justificación escrita.
 verificacion_bic <- data.frame(
   Variable = c("Alcohol", "Densidad", "Acidez fija", "pH"),
@@ -1071,12 +1136,11 @@ verificacion_bic <- data.frame(
   Mejor_BIC = c(tabla_alc$Distribucion[1], tabla_den$Distribucion[1],
                  tabla_aci$Distribucion[1], tabla_ph$Distribucion[1])
 )
-knitr::kable(verificacion_bic, caption = "Control de coherencia con BIC")
 ```
 
 **Precaución de inferencia:** los p-valores del chi-cuadrado son sensibles al agrupamiento de los datos y se interpretan con cautela ante medidas redondeadas y muchos empates. No se exige que todas las marginales tengan p\>0,05, pero sí se informa cuando el modelo elegido es rechazado.
 
-La tabla de coherencia del Render confirma que las cuatro familias operativas coinciden con el menor BIC de su respectiva comparación; todos los ajustes seleccionados presentan código de convergencia 0. Se conservan las familias y parámetros estimados. El chi-cuadrado no rechaza la Logística del pH, pero rechaza Lognormal del alcohol, Logística de la densidad y Gamma generalizada de acidez. Por tanto, la validación favorable de la cópula no implica validación de la distribución conjunta en unidades originales.
+El control interno de coherencia confirma que las cuatro familias operativas coinciden con el menor BIC de su respectiva comparación; todos los ajustes seleccionados presentan código de convergencia 0. Se conservan las familias y parámetros estimados. El chi-cuadrado no rechaza la Logística del pH, pero rechaza Lognormal del alcohol, Logística de la densidad y Gamma generalizada de acidez. Por tanto, la validación favorable de la cópula no implica validación de la distribución conjunta en unidades originales.
 
 # Simulación conjunta del modelo ajustado
 
@@ -1185,56 +1249,7 @@ knitr::kable(tabla_tau_sim, digits = 3,
              caption = "Concordancia observada frente a simulada")
 ```
 
-Las diferencias (simulado menos observado) son: `r paste(tabla_tau_sim$Pareja, round(tabla_tau_sim$Diferencia, 3), sep = ": ", collapse = "; ")`. La mayor discrepancia absoluta corresponde a **`r tabla_tau_sim$Pareja[order(abs(tabla_tau_sim$Diferencia), decreasing = TRUE)[1]]`**, con diferencia `r round(tabla_tau_sim$Diferencia[order(abs(tabla_tau_sim$Diferencia), decreasing = TRUE)[1]], 3)`. La menor corresponde a `r tabla_tau_sim$Pareja[order(abs(tabla_tau_sim$Diferencia))[1]]`.
-
-Para una asociación positiva, una diferencia positiva indica que se ha simulado una concordancia más intensa; para una negativa, una diferencia positiva (sin cambio de signo) indica que la asociación simulada es menos negativa. La diferencia no debe interpretarse siempre como aumento de intensidad. `r if (all(tabla_tau_sim$Observado * tabla_tau_sim$Simulado > 0)) "Las seis asociaciones conservan su signo en la simulación." else "Al menos una asociación no conserva estrictamente su signo; debe examinarse su magnitud en la tabla."` La comparación está afectada por variabilidad de Monte Carlo y por los empates en las observaciones, ausentes en general en las simulaciones continuas. Reproducir la tau no garantiza reproducir las colas o la dependencia condicional.
-
-En la ejecución las seis asociaciones conservan su signo y su orden por magnitud absoluta. La relación alcohol–densidad apenas cambia (−0,334 frente a −0,332), y densidad–acidez se reproduce con una diferencia de 0,009. Acidez–pH resulta algo menos negativa (−0,529 frente a −0,504); densidad–pH también se atenúa (−0,225 frente a −0,214). Alcohol–pH aumenta de 0,127 a 0,151. La mayor discrepancia aparece en alcohol–acidez (−0,045 frente a −0,088, diferencia −0,043), aunque ambas asociaciones siguen siendo débiles. Esta pareja merece especial atención en una posible revisión del ajuste; no justifica por sí sola cambiar el modelo.
-
-```{r}
-#| label: fig-comparacion-tau
-#| fig-width: 9
-#| fig-height: 5
-matplot(1:6, cbind(tabla_tau_sim$Observado, tabla_tau_sim$Simulado),
-        type = "p", pch = c(16, 17), col = c("steelblue4", "firebrick3"),
-        xlab = "Pareja", ylab = "Tau de Kendall",
-        main = "Concordancia observada y simulada")
-abline(h = 0, lty = 2)
-legend("bottomright", legend = c("Observada", "Simulada"),
-       pch = c(16, 17), col = c("steelblue4", "firebrick3"))
-```
-
-Las parejas numeradas siguen el orden de la tabla. La distancia entre los dos símbolos representa el error de concordancia de cada pareja y la línea horizontal separa las asociaciones positivas y negativas. La mayor discrepancia orienta la revisión hacia `r tabla_tau_sim$Pareja[which.max(abs(tabla_tau_sim$Diferencia))]`, con tau observada `r round(tabla_tau_sim$Observado[which.max(abs(tabla_tau_sim$Diferencia))], 3)` y simulada `r round(tabla_tau_sim$Simulado[which.max(abs(tabla_tau_sim$Diferencia))], 3)`.
-
-```{r}
-#| label: fig-pseudo-simuladas
-#| fig-width: 9
-#| fig-height: 8
-pairs(u_sim, main = "Dependencia simulada en escala uniforme", pch = 16, cex = 0.4)
-```
-
-En la matriz uniforme simulada se conservan las orientaciones de las tres relaciones principales y desaparecen las bandas horizontales y verticales debidas a empates. Las tau en escala uniforme coinciden con las de los datos simulados en escala original porque las cuatro transformaciones cuantiles son crecientes. La concordancia calculada sobre las uniformes simuladas es la siguiente:
-
-```{r}
-cor(u_sim, method = "kendall")
-```
-
-```{r}
-#| label: fig-dispersion-datos-simulados
-#| fig-width: 10
-#| fig-height: 9
-#| fig-dpi: 150
-#| fig-align: center
-
-pairs(datos.simulados,
-      labels = c("Alcohol", "Densidad", "Acidez fija", "pH"),
-      pch = 16, cex = 0.45,
-      col = adjustcolor("steelblue4", alpha.f = 0.15),
-      cex.labels = 1.4, gap = 0.5,
-      main = "Relaciones entre las variables simuladas")
-```
-
-La matriz de dispersión simulada muestra las seis parejas en la escala original. Las direcciones de las nubes deben leerse junto con las tau anteriores; la dispersión y los extremos dependen también de las marginales. Se comparan 5.000 simulaciones con 1.359 observaciones, por lo que una mayor densidad visual de puntos no implica por sí sola mayor dependencia. Los modelos marginales continuos no reproducen exactamente las bandas horizontales y verticales generadas por el redondeo de las medidas originales.
+La diferencia de la tabla es tau simulada menos observada. `r if (all(tabla_tau_sim$Observado * tabla_tau_sim$Simulado > 0)) "Las seis asociaciones conservan su signo." else "Al menos una asociación cambia de signo o es nula."` La discrepancia absoluta máxima es `r round(max(abs(tabla_tau_sim$Diferencia)), 3)`, en **`r tabla_tau_sim$Pareja[which.max(abs(tabla_tau_sim$Diferencia))]`**. En particular, alcohol–densidad apenas cambia, mientras que acidez–pH se atenúa ligeramente. La comparación es descriptiva: la variabilidad Monte Carlo, los empates y el ajuste marginal también influyen en las diferencias observadas.
 
 ```{r}
 #| label: fig-comparacion-densidad-acidez
@@ -1292,110 +1307,13 @@ par(op)
 
 En acidez fija–pH, la tau observada es `r round(tau_obs["acidez", "ph"], 3)` y la simulada `r round(tau_sim["acidez", "ph"], 3)`. `r if (tau_obs["acidez", "ph"] < 0 && tau_sim["acidez", "ph"] < 0) "La simulación conserva la orientación decreciente de la asociación." else if (tau_obs["acidez", "ph"] * tau_sim["acidez", "ph"] > 0) "La simulación conserva el signo de la asociación." else "La simulación no conserva estrictamente el signo de la asociación."` Se presta especial atención a los extremos opuestos y a la diferencia entre la concentración observada y simulada. La tau cuantifica el balance de concordancia, no permite por sí sola afirmar que las esquinas se reproducen bien.
 
-## Comparación cuantitativa de las esquinas en escala uniforme
-
-El Tema 1 interpreta las esquinas del cuadrado unidad como la coincidencia de percentiles bajos o altos y el Tema 2 advierte que una medida global de concordancia puede ocultar diferencias en las colas. Se extiende aquí el recuento ya realizado para acidez fija–pH a las seis parejas, utilizando **las mismas pseudo-observaciones y los mismos 5.000 vectores uniformes simulados**, sin ajustar nuevas cópulas ni generar otra muestra.
-
-Se fijan previamente los umbrales $q=0,1$ y $1-q=0,9$. Para cada pareja $(U,V)$ se consideran las cuatro regiones:
-
-| Esquina        | Suceso                  |
-|:---------------|:------------------------|
-| Bajo–Bajo (BB) | $U\leq q,\ V\leq q$     |
-| Bajo–Alto (BA) | $U\leq q,\ V\geq 1-q$   |
-| Alto–Bajo (AB) | $U\geq 1-q,\ V\leq q$   |
-| Alto–Alto (AA) | $U\geq 1-q,\ V\geq 1-q$ |
-
-Se calcula la frecuencia conjunta como el número de puntos de la región dividido entre el tamaño de la muestra correspondiente. Bajo independencia y marginales uniformes continuas, cada una de las cuatro regiones tiene probabilidad $q^2=0,01$ (1 %). Se usa ese valor solo como referencia descriptiva: los rangos medios con empates pueden hacer que los deciles observados no contengan exactamente el 10 % de los datos. Las diferencias se expresan en puntos porcentuales (simulado menos observado), no como cambios relativos en porcentaje.
-
-```{r}
-#| label: comparacion-esquinas-colas
-
-# Recuento descriptivo de las cuatro esquinas del cuadrado unidad.
-q <- 0.1
-esquinas <- function(u, v) {
-  c(BB = sum(u <= q & v <= q),
-    BA = sum(u <= q & v >= 1 - q),
-    AB = sum(u >= 1 - q & v <= q),
-    AA = sum(u >= 1 - q & v >= 1 - q))
-}
-
-tabla_colas <- NULL
-for (k in seq_len(ncol(indices))) {
-  x <- indices[1, k]
-  y <- indices[2, k]
-  n_obs <- esquinas(pseudo.observaciones[, x], pseudo.observaciones[, y])
-  n_sim <- esquinas(u_sim[, x], u_sim[, y])
-  tabla_colas <- rbind(tabla_colas, data.frame(
-    Pareja = paste(x, y, sep = " – "),
-    Esquina = names(n_obs),
-    N_observado = as.numeric(n_obs),
-    N_simulado = as.numeric(n_sim),
-    Observado_pct = 100 * as.numeric(n_obs) / nrow(pseudo.observaciones),
-    Simulado_pct = 100 * as.numeric(n_sim) / nrow(u_sim)
-  ))
-}
-tabla_colas$Diferencia_pp <- tabla_colas$Simulado_pct - tabla_colas$Observado_pct
-knitr::kable(tabla_colas, digits = 2,
-             caption = "Frecuencias conjuntas en las 24 esquinas (porcentajes y diferencias en puntos porcentuales)")
-```
-
-```{r}
-#| label: fig-comparacion-esquinas-colas
-#| fig-width: 11
-#| fig-height: 7
-
-op_colas <- par(mfrow = c(2, 3), mar = c(4, 4, 3, 1))
-lim_colas <- c(0, max(1, tabla_colas$Observado_pct, tabla_colas$Simulado_pct) * 1.15)
-for (k in seq_len(ncol(indices))) {
-  pareja <- paste(indices[1, k], indices[2, k], sep = " – ")
-  tab <- tabla_colas[tabla_colas$Pareja == pareja, ]
-  matplot(1:4, cbind(tab$Observado_pct, tab$Simulado_pct),
-          type = "p", pch = c(16, 17), col = c("steelblue4", "firebrick3"),
-          xaxt = "n", ylim = lim_colas, xlab = "Esquina", ylab = "Frecuencia (%)",
-          main = pareja)
-  axis(1, at = 1:4, labels = tab$Esquina)
-  abline(h = 1, lty = 2, col = "gray50")
-  if (k == 1) legend("topright", legend = c("Observada", "Simulada"),
-                     pch = c(16, 17), col = c("steelblue4", "firebrick3"), cex = 0.75)
-}
-par(op_colas)
-```
-
-Los seis paneles tienen la misma escala vertical. La distancia entre los símbolos indica la discrepancia en la frecuencia conjunta; la línea discontinua del 1 % representa la referencia de independencia ideal.
-
-**Lectura de los datos observados.** En acidez–pH destacan las dos esquinas discordantes (BA: 5,08 %; AB: 4,93 %), mientras que BB y AA no contienen observaciones. Densidad–acidez muestra el patrón inverso: BB = 4,86 % y AA = 5,45 %, sin observaciones en BA ni AB. Alcohol–densidad presenta una asimetría clara entre BA (1,32 %) y AB (5,37 %); alcohol–acidez también muestra más puntos en AB (3,02 %) que en BA (0,81 %), pese a su tau marginal débil. Estas frecuencias ilustran por qué la concordancia global no basta para caracterizar la forma de la dependencia.
-
-```{r}
-#| label: resumen-comparacion-colas
-
-# Identificar discrepancias sin elegir umbrales a posteriori.
-i_max_colas <- which.max(abs(tabla_colas$Diferencia_pp))
-resumen_colas <- data.frame(
-  Pareja = tabla_tau_sim$Pareja,
-  Error_medio_pp = vapply(tabla_tau_sim$Pareja, function(pareja)
-    mean(abs(tabla_colas$Diferencia_pp[tabla_colas$Pareja == pareja])), numeric(1)),
-  Error_maximo_pp = vapply(tabla_tau_sim$Pareja, function(pareja)
-    max(abs(tabla_colas$Diferencia_pp[tabla_colas$Pareja == pareja])), numeric(1))
-)
-knitr::kable(resumen_colas, digits = 2,
-             caption = "Resumen descriptivo del error absoluto en las cuatro esquinas de cada pareja")
-```
-
-**Lectura de la simulación.** En acidez–pH, las frecuencias simuladas en BA y AB son `r round(tabla_colas$Simulado_pct[tabla_colas$Pareja == "acidez – ph" & tabla_colas$Esquina == "BA"], 2)` % y `r round(tabla_colas$Simulado_pct[tabla_colas$Pareja == "acidez – ph" & tabla_colas$Esquina == "AB"], 2)` %, respectivamente, frente a los valores observados anteriores. Para densidad–acidez, BB y AA tienen frecuencias simuladas de `r round(tabla_colas$Simulado_pct[tabla_colas$Pareja == "densidad – acidez" & tabla_colas$Esquina == "BB"], 2)` % y `r round(tabla_colas$Simulado_pct[tabla_colas$Pareja == "densidad – acidez" & tabla_colas$Esquina == "AA"], 2)` %. En alcohol–densidad, las frecuencias simuladas BA y AB son `r round(tabla_colas$Simulado_pct[tabla_colas$Pareja == "alcohol – densidad" & tabla_colas$Esquina == "BA"], 2)` % y `r round(tabla_colas$Simulado_pct[tabla_colas$Pareja == "alcohol – densidad" & tabla_colas$Esquina == "AB"], 2)` %. La tabla permite examinar si la asimetría observada también se reproduce.
-
-La discrepancia absoluta máxima entre las 24 regiones corresponde a **`r tabla_colas$Pareja[i_max_colas]`**, esquina **`r tabla_colas$Esquina[i_max_colas]`**: `r round(tabla_colas$Observado_pct[i_max_colas], 2)` % observado frente a `r round(tabla_colas$Simulado_pct[i_max_colas], 2)` % simulado. La diferencia es `r round(tabla_colas$Diferencia_pp[i_max_colas], 2)` puntos porcentuales; `r if (tabla_colas$Diferencia_pp[i_max_colas] > 0) "el modelo sobreestima esa frecuencia conjunta." else if (tabla_colas$Diferencia_pp[i_max_colas] < 0) "el modelo subestima esa frecuencia conjunta." else "las frecuencias coinciden."` El error absoluto medio de las 24 regiones es `r round(mean(abs(tabla_colas$Diferencia_pp)), 2)` puntos porcentuales. `r if (resumen_colas$Error_maximo_pp[which.max(resumen_colas$Error_maximo_pp)] > 0) paste("La pareja con mayor error máximo de esquina es", resumen_colas$Pareja[which.max(resumen_colas$Error_maximo_pp)], "; se compara este diagnóstico con la mayor discrepancia de Kendall en", tabla_tau_sim$Pareja[which.max(abs(tabla_tau_sim$Diferencia))], ".") else "No hay diferencias en las frecuencias comparadas."`
-
-Estos recuentos se refieren a regiones finitas, no a coeficientes asintóticos de dependencia de cola. Son diagnósticos descriptivos, no contrastes formales: los tamaños muestrales son diferentes, hay empates en los datos y las simulaciones tienen variabilidad Monte Carlo. Tampoco una frecuencia observada nula implica probabilidad poblacional nula. Las discrepancias se documentan sin ajustar otra familia ni modificar los umbrales elegidos.
-
 # Validación complementaria
 
-Los contrastes adicionales se ejecutan después de la simulación original para no alterar su secuencia aleatoria. Se mantiene la selección por BIC y se informa de todos los resultados, incluso si un contraste resulta desfavorable.
+Los contrastes complementarios se realizan después de la simulación para conservar su secuencia aleatoria. Se informa de todos los resultados sin modificar automáticamente el modelo.
 
 ## Bondad de ajuste de la cópula bivariante acidez fija–pH
 
-Se utiliza la misma metodología del Tema 2, sección «Validación de modelo» (ejemplo de la t de Student): la cópula bivariante seleccionada se convierte en una vine de dimensión dos mediante `C2RVine()` y se aplica `RVineGofTest()` con ECP y Cramér–von Mises. No se vuelven a estimar los parámetros de `copula_fit_bic` para preparar el objeto del contraste. Se conserva la estimación de los grados de libertad sin redondearla.
-
-La hipótesis nula es que la cópula de la pareja acidez–pH pertenece a la familia seleccionada; la alternativa es que no pertenece a ella. Se fija un nivel del 5 % y se utilizan 1.000 réplicas bootstrap con semilla 123, de acuerdo con la recomendación del guion. El contraste usa exclusivamente las dos columnas de pseudo-observaciones utilizadas en el ajuste bivariante.
+Siguiendo el Tema 2, se convierte la cópula bivariante seleccionada en una vine de dimensión dos mediante `C2RVine()` y se aplica ECP/CvM con 1.000 réplicas y semilla 123, conservando los parámetros estimados.
 
 ```{r}
 #| label: gof-bivariante-acidez-ph
@@ -1419,13 +1337,11 @@ if (length(test_biv$CvM) == 1) estadistico_gof_biv <- test_biv$CvM
 if (length(test_biv$p.value) == 1) p_gof_biv <- test_biv$p.value
 ```
 
-**Resultado.** La familia evaluada es `r BiCopName(copula_fit_bic$family, short = FALSE)`. `r if (is.finite(estadistico_gof_biv) && is.finite(p_gof_biv)) paste("Se obtiene CvM =", round(estadistico_gof_biv, 6), "y p =", round(p_gof_biv, 5), ".") else "No se dispone de un estadístico y un p-valor verificables; se debe revisar la salida del contraste antes de emitir una decisión."` `r if (!is.finite(estadistico_gof_biv) || !is.finite(p_gof_biv)) "La validación bivariante queda sin concluir." else if (p_gof_biv <= 0.05) "Al 5 % se rechaza la hipótesis nula. La familia sigue siendo la preferida por BIC entre las candidatas, pero el contraste advierte de discrepancias que deben discutirse antes de modificar el ajuste." else "Al 5 % no se rechaza la hipótesis nula; el contraste no proporciona evidencia suficiente contra la familia elegida, sin demostrar que el modelo sea verdadero."`
-
-El GOF bivariante y el de cuatro dimensiones responden a preguntas distintas. El primero evalúa la distribución de los rangos de acidez–pH y el segundo la dependencia conjunta. La selección de la familia con los mismos datos y la presencia de empates aconsejan cautela en la interpretación de ambos p-valores. No se sustituye el modelo bivariante ni se vuelve a seleccionar la vine como consecuencia automática de este resultado.
+**Resultado.** Familia: `r BiCopName(copula_fit_bic$family, short = FALSE)`. `r if (is.finite(estadistico_gof_biv) && is.finite(p_gof_biv)) paste("CvM =", round(estadistico_gof_biv, 6), "; p =", round(p_gof_biv, 5), ".", if (p_gof_biv <= 0.05) "Se rechaza al 5 %; requiere revisión." else "No se rechaza al 5 %.") else "Contraste no concluyente; revisar la salida."` Esta comprobación de una pareja no sustituye al GOF conjunto.
 
 ## Estabilidad del bootstrap multivariante
 
-El Tema 2 recomienda explícitamente incrementar el número de réplicas y comprobar la estabilidad del p-valor con distintas semillas. Se conserva el contraste original de semilla 123 y se repite exactamente el mismo procedimiento sobre el mismo modelo seleccionado con las semillas **456 y 789**, fijadas antes de consultar los resultados. Se mantiene $B=1000$ en cada ejecución y el nivel del 5 %. Solo varía la secuencia pseudoaleatoria del bootstrap: no se modifican los datos, las pseudo-observaciones ni la especificación del modelo.
+Se repite el contraste con las semillas 456 y 789, además de la original 123, según la recomendación del Tema 2. Se mantienen los datos, el modelo y las 1.000 réplicas por ejecución.
 
 ```{r}
 #| label: estabilidad-bootstrap-vine
@@ -1464,23 +1380,19 @@ knitr::kable(tabla_bootstrap, digits = 6,
              caption = "Estabilidad del contraste ECP/CvM con tres semillas prefijadas")
 ```
 
-**Interpretación.** `r if (all(is.finite(tabla_bootstrap$p_valor)) && all(is.finite(tabla_bootstrap$CvM))) paste("Los tres p-valores son", paste(round(tabla_bootstrap$p_valor, 5), collapse = "; "), ". Su recorrido es", round(max(tabla_bootstrap$p_valor) - min(tabla_bootstrap$p_valor), 5), "y la diferencia máxima entre los estadísticos CvM es", round(max(tabla_bootstrap$CvM) - min(tabla_bootstrap$CvM), 8), ".") else "No se dispone de las tres ejecuciones completas; no puede concluirse la estabilidad del resultado."` `r if (any(tabla_bootstrap$Decision == "No disponible")) "Se mantienen los resultados disponibles sin sustituir el modelo." else if (all(tabla_bootstrap$Decision == "No rechazo")) "Las tres ejecuciones coinciden en no rechazar al 5 %: la decisión es estable para estas semillas." else if (all(tabla_bootstrap$Decision == "Rechazo")) "Las tres ejecuciones coinciden en el rechazo al 5 %; se documenta el resultado y se requiere revisar el diagnóstico antes de considerar otro modelo." else "Las decisiones no coinciden al 5 %; la estabilidad no queda acreditada y debe discutirse antes de cambiar el modelo."`
-
-Se conserva el p-valor de la primera ejecución como resultado principal y se muestran los otros dos únicamente como comprobación de estabilidad numérica. No se toma el máximo, no se elige la semilla más favorable y no se combinan los p-valores. La coincidencia de las decisiones, si se produce, no constituye tres validaciones independientes: se trata del mismo conjunto de datos y el mismo modelo. Esta comprobación tampoco corrige el efecto potencial de los empates ni de la selección previa de estructura y familias.
+**Interpretación.** `r if (all(is.finite(tabla_bootstrap$p_valor)) && all(is.finite(tabla_bootstrap$CvM))) paste("El recorrido de los p-valores es", round(diff(range(tabla_bootstrap$p_valor)), 5), "y el de CvM es", round(diff(range(tabla_bootstrap$CvM)), 6), ".") else "No se dispone de las tres ejecuciones completas."` `r if (any(tabla_bootstrap$Decision == "No disponible")) "No se puede establecer la estabilidad." else if (all(tabla_bootstrap$Decision == "No rechazo")) "La decisión de no rechazo al 5 % se mantiene, aunque los valores numéricos varían." else if (all(tabla_bootstrap$Decision == "Rechazo")) "Las tres ejecuciones rechazan al 5 %; se requiere revisión." else "La decisión varía entre semillas; se requiere revisión."` Se conserva la primera ejecución como resultado principal; las repeticiones no son validaciones independientes ni corrigen el efecto de los empates.
 
 # Conclusiones y limitaciones
 
-**Dependencia.** La asociación más intensa en valor absoluto es `r tabla_concordancia$Pareja[order(abs(tabla_concordancia$Kendall), decreasing = TRUE)[1]]`, con tau = `r round(tabla_concordancia$Kendall[order(abs(tabla_concordancia$Kendall), decreasing = TRUE)[1]], 3)`. Acidez fija–pH (-0,5295), densidad–acidez fija (0,4603) y alcohol–densidad (-0,3345) son las tres asociaciones más intensas; forman una cadena que motiva una R-Vine con estructura D-Vine, tal como confirma el ajuste ejecutado. En contraste, alcohol–acidez fija (-0,0452) presenta una concordancia marginal casi nula, que no implica independencia ni descarta dependencia condicionada. Las vines permiten diferenciar esas asociaciones de las dependencias condicionadas y seleccionar familias específicas por enlace, mientras que los modelos elípticos proporcionan una referencia más homogénea.
+El análisis ha permitido identificar y modelizar la estructura de dependencia entre cuatro propiedades fisicoquímicas del vino tinto. Las asociaciones más intensas se observan entre la acidez fija y el pH, la densidad y la acidez fija, y el alcohol y la densidad. Los vinos con mayor acidez fija tienden a presentar un pH menor y una densidad mayor, mientras que los vinos con mayor contenido alcohólico tienden a presentar una densidad menor. Estas asociaciones no implican causalidad.
 
-**Selección y validación.** BIC favorece **`r nombre_modelo`** (BIC = `r round(comparacion_copulas$BIC[1], 2)`), con `r comparacion_copulas$Parametros[1]` parámetros; AIC favorece `r comparacion_copulas$Modelo[which.min(comparacion_copulas$AIC)]`. La ventaja de BIC sobre el siguiente candidato es `r round(comparacion_copulas$BIC[2] - comparacion_copulas$BIC[1], 2)`. La elección relativa equilibra ajuste y complejidad. `r if (!is.finite(p_gof)) "La validación formal sigue pendiente: no se dispone de un contraste aplicable con el procedimiento autorizado." else if (p_gof <= 0.05) paste("El GOF ECP/CvM (p =", round(p_gof, 5), ") rechaza el candidato al 5 %; se conserva solo como referencia para localizar discrepancias, sin sustituirlo automáticamente.") else paste("El GOF ECP/CvM (p =", round(p_gof, 5), ") no rechaza al candidato al 5 %; respalda su utilización sin demostrar que sea verdadero.")`
+La **`r nombre_modelo`** (estructura D-Vine en el ajuste obtenido) resulta preferida según BIC (`r round(comparacion_copulas$BIC[1], 2)`); AIC favorece `r comparacion_copulas$Modelo[which.min(comparacion_copulas$AIC)]`. `r if (!is.finite(p_gof)) "No se dispone de un GOF concluyente." else paste("El contraste ECP/CvM (p =", round(p_gof, 5), ")", if (p_gof <= 0.05) "rechaza el modelo al 5 % y requiere revisión." else "no proporciona evidencia suficiente para rechazar el modelo al 5 %.")` `r if (!is.finite(p_gof_biv) || !is.finite(estadistico_gof_biv)) "El GOF bivariante no es concluyente." else paste("El GOF bivariante (p =", round(p_gof_biv, 5), ")", if (p_gof_biv <= 0.05) "rechaza la familia seleccionada." else "tampoco rechaza la familia seleccionada.")` `r if (any(tabla_bootstrap$Decision == "No disponible")) "La estabilidad no queda establecida." else if (all(tabla_bootstrap$Decision == "No rechazo")) "La decisión de no rechazo multivariante se conserva con las tres semillas." else if (all(tabla_bootstrap$Decision == "Rechazo")) "El rechazo multivariante es consistente con las tres semillas." else "La decisión multivariante varía entre semillas."`
 
-**Marginales y simulación.** Se mantienen Lognormal (alcohol), Logística (densidad), Gamma generalizada (acidez fija) y Logística (pH). La simulación utiliza el candidato favorecido por BIC, no una vine fijada de antemano. Las seis tau observadas y simuladas son `r paste(tabla_tau_sim$Pareja, paste0(round(tabla_tau_sim$Observado, 3), " / ", round(tabla_tau_sim$Simulado, 3)), sep = ": ", collapse = "; ")`. La mayor discrepancia absoluta es `r round(max(abs(tabla_tau_sim$Diferencia)), 3)` y corresponde a `r tabla_tau_sim$Pareja[which.max(abs(tabla_tau_sim$Diferencia))]`. Se interpreta como una medida descriptiva del error de concordancia, no como una validación de la distribución conjunta ni de las colas. Las limitaciones marginales descritas previamente pueden trasladarse a las simulaciones en escala original.
+Para las distribuciones marginales se seleccionan la Lognormal para el alcohol, la Logística para la densidad y el pH, y la Gamma generalizada para la acidez fija. Aunque estas distribuciones representan las mejores aproximaciones según BIC entre las candidatas del estudio, únicamente la marginal del pH no es rechazada por el contraste chi-cuadrado en el ajuste obtenido.
 
-**Validación complementaria y extremos.** `r if (!is.finite(p_gof_biv) || !is.finite(estadistico_gof_biv)) "El GOF bivariante no permite aún emitir una decisión." else if (p_gof_biv <= 0.05) paste("El GOF bivariante rechaza la familia seleccionada (p =", round(p_gof_biv, 5), "); requiere discusión adicional.") else paste("El GOF bivariante no rechaza la familia seleccionada (p =", round(p_gof_biv, 5), ").")` `r if (any(tabla_bootstrap$Decision == "No disponible")) "La estabilidad del bootstrap multivariante no queda establecida." else if (all(tabla_bootstrap$Decision == "No rechazo")) "La decisión de no rechazo multivariante se conserva con las tres semillas prefijadas." else if (all(tabla_bootstrap$Decision == "Rechazo")) "El rechazo multivariante es consistente con las tres semillas; se requiere revisión." else "La decisión multivariante varía entre semillas; se requiere revisión."` La discrepancia absoluta media de las frecuencias de las 24 esquinas es `r round(mean(abs(tabla_colas$Diferencia_pp)), 2)` puntos porcentuales, y la máxima es `r round(max(abs(tabla_colas$Diferencia_pp)), 2)` puntos porcentuales (`r tabla_colas$Pareja[i_max_colas]`, esquina `r tabla_colas$Esquina[i_max_colas]`). Se complementa así Kendall con una medida descriptiva a umbrales finitos, sin inferir coeficientes asintóticos ni sustituir los contrastes.
+La simulación conjunta presenta una diferencia absoluta máxima de `r round(max(abs(tabla_tau_sim$Diferencia)), 3)` en los coeficientes de Kendall. `r if (all(tabla_tau_sim$Observado * tabla_tau_sim$Simulado > 0) && identical(order(abs(tabla_tau_sim$Observado)), order(abs(tabla_tau_sim$Simulado)))) "Se reproducen los signos y el orden de magnitud relativa de las asociaciones observadas." else "La reproducción de los signos o del orden de magnitud relativa debe revisarse."` Esto no garantiza que se reproduzcan adecuadamente todas las probabilidades extremas ni la distribución conjunta en la escala original.
 
-**Conclusión del caso.** Se conserva la R-Vine de estructura D-Vine, con ocho parámetros, seleccionada por su ventaja en AIC y BIC y por el resultado del contraste ECP/CvM original (CvM = 0,2986179; p = 0,892). `r if (!is.finite(p_gof_biv) || !is.finite(estadistico_gof_biv) || p_gof_biv <= 0.05 || any(tabla_bootstrap$Decision != "No rechazo")) "Los diagnósticos complementarios requieren revisión antes de afirmar una validación adicional; no se cambia automáticamente el modelo." else "Los diagnósticos complementarios tampoco aportan evidencia de rechazo al 5 %, sin que ello demuestre un ajuste exacto."` Las cópulas Joe rotada, Student-t, Clayton de supervivencia, Joe y Frank permiten distinguir asociaciones directas y condicionales con diferentes comportamientos de cola. La simulación reproduce los signos y la jerarquía de las seis tau, con error absoluto máximo de 0,043. No obstante, las marginales de alcohol, densidad y acidez son rechazadas por chi-cuadrado; por ello el modelo conjunto constituye una aproximación útil para describir la concordancia, no una certificación de las probabilidades extremas o de toda la distribución en escala original.
-
-**Limitaciones.** Los valores repetidos debidos a la precisión de las mediciones afectan a los rangos y potencialmente a la calibración del GOF. Las familias se restringen a seis familias base y rotaciones; las vines se seleccionan secuencialmente y bajo el supuesto de simplificación. AIC y BIC no contabilizan toda la búsqueda de estructuras y familias. La simulación introduce variabilidad muestral y la tau no caracteriza completamente las colas ni las asociaciones condicionales. El bootstrap de 1.000 réplicas, cuando es aplicable, mejora la precisión respecto a 200, pero no elimina los problemas de calibración ni la incertidumbre posterior a la selección.
+Las principales limitaciones son los empates derivados de la precisión de las mediciones, las restricciones en las familias candidatas, la selección secuencial de la vine y el supuesto de simplificación, la evaluación sobre la misma muestra y las discrepancias marginales. Las cópulas vine ofrecen una herramienta flexible para describir la dependencia entre las propiedades fisicoquímicas del vino, aunque los resultados deben interpretarse teniendo en cuenta estas limitaciones.
 
 # Referencias metodológicas y documentación
 
