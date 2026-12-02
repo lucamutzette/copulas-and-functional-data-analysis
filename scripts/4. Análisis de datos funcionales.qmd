@@ -1,7 +1,21 @@
 ---
 title: "Caso 2 — Análisis funcional de los alquileres de bicicletas en Seúl"
-author: "Marco Sotgiu"
-format: html
+author: "Marco Sotgiu - Michele Sciarra - Luca Mutzette"
+lang: es
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    embed-resources: true
+  typst:
+    toc: true
+    number-sections: true
+    papersize: a4
+    fig-format: png
+execute:
+  warning: false
+  message: false
 editor: visual
 ---
 
@@ -9,11 +23,11 @@ editor: visual
 
 ## Origen de los datos y construcción de las curvas
 
-El estudio utiliza el conjunto de datos **Seoul Bike Sharing Demand** de [UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/560/seoul+bike+sharing+demand), que registra los alquileres de bicicletas por hora. La limpieza y la construcción de los perfiles diarios se documentan en el cuaderno previo `analisi_preliminare_Seoul.qmd`.
+El estudio utiliza el conjunto de datos **Seoul Bike Sharing Demand** del [UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/560/seoul+bike+sharing+demand), que registra hora a hora los alquileres del servicio público de bicicletas de Seúl. La limpieza de los datos y la construcción de los perfiles diarios se documentan en el cuaderno previo `3. Análisis preliminar de bicicletas de Seúl.qmd`.
 
-El fichero original contiene 365 días con 24 registros horarios por día. Para el análisis funcional se utilizan **352 días con servicio activo durante las 24 horas**. Se excluyen 12 días sin servicio y un día parcialmente operativo (6 de octubre de 2018), porque los ceros de las horas de cierre no representan necesariamente ausencia de demanda.
+El fichero original abarca 365 días con 24 registros horarios cada uno. Para el análisis funcional nos quedamos con los **352 días en los que el servicio estuvo activo durante las 24 horas**. Se excluyen 12 días sin servicio y un día con funcionamiento parcial (6 de octubre de 2018): en esas horas los ceros indican que el servicio estaba cerrado, no que faltara demanda.
 
-Cada día constituye una observación funcional: disponemos de 24 valores de alquileres, uno por cada hora de 0 a 23. Las curvas continuas se estimarán después mediante suavizado. El fichero de curvas incluye una fila por día y 24 columnas horarias; el de metadatos permite identificar fecha, estación, festivos y fines de semana.
+Cada día es una observación funcional: 24 valores de alquileres, uno por cada hora de 0 a 23, que después se transformarán en curvas continuas mediante suavizado. El fichero de curvas tiene una fila por día y 24 columnas horarias; el de metadatos recoge la fecha, la estación, los festivos y los fines de semana.
 
 ```{r}
 #| label: carga-y-preparacion
@@ -21,9 +35,10 @@ Cada día constituye una observación funcional: disponemos de 24 valores de alq
 
 library(fda)
 
+options(OutDec = ",")
+
 curvas <- read.csv("../data/seoul_curvas_352x24.csv", check.names = FALSE)
 metadatos <- read.csv("../data/seoul_metadatos_352.csv", check.names = FALSE)
-
 
 ore <- 0:23
 columnas_horas <- sprintf("h%02d", ore)
@@ -36,11 +51,9 @@ stopifnot(
   is.logical(metadatos$Fin_de_semana)
 )
 
-# Filas: días; columnas: 24 horas.
 curve_orarie <- as.matrix(curvas[, columnas_horas, drop = FALSE])
 storage.mode(curve_orarie) <- "double"
 
-# smooth.basis() necesita las horas por filas y los días por columnas.
 y <- t(curve_orarie)
 stopifnot(identical(dim(y), c(24L, 352L)), !anyNA(y), all(y >= 0))
 
@@ -52,11 +65,11 @@ data.frame(
 )
 ```
 
-La matriz `y` tiene dimensión **24 × 352**: cada columna corresponde a una jornada y cada fila a una hora. Se utilizará la misma matriz en los ajustes B-spline y Fourier para que la comparación sea coherente.
+La matriz `y` tiene dimensión **24 × 352**: cada columna es un día y cada fila una hora. La misma matriz se utiliza tanto para las B-splines como para Fourier, de modo que la comparación es homogénea.
 
 ## Perfiles diarios observados
 
-El siguiente gráfico muestra las **352 series horarias originales**, todavía sin suavizar. Las líneas finas y semitransparentes permiten apreciar las zonas en las que se concentran los perfiles sin asignar un color diferente a cada jornada.
+El gráfico muestra las **352 series horarias originales**, antes del suavizado.
 
 ```{r}
 #| label: fig-perfiles-originales
@@ -76,11 +89,11 @@ matplot(
 axis(1, at = seq(0, 23, by = 3))
 ```
 
-En el conjunto de perfiles se aprecian concentraciones de alquileres alrededor de las horas de la mañana y, con mayor intensidad, al final de la tarde. La dispersión entre jornadas es notable. La coincidencia de algunos picos con horarios habituales de desplazamiento es una **interpretación posible**, pero los datos no identifican directamente el motivo de cada viaje.
+Los alquileres se concentran en las horas de la mañana y, sobre todo, a última hora de la tarde, con una fuerte dispersión entre unos días y otros. Resulta natural relacionar los picos con los desplazamientos al trabajo, pero se trata de una **interpretación plausible**: los datos no informan del motivo de cada viaje.
 
 ## Perfiles medios por estación
 
-Para comparar las estaciones sin superponer cientos de líneas, se calcula el **promedio horario de las jornadas de cada estación**. Los colores se asocian explícitamente a las etiquetas originales del fichero de metadatos.
+Para comparar las estaciones sin superponer cientos de líneas, calculamos el **perfil horario medio de los días de cada estación**. Los colores se asocian explícitamente a las etiquetas del fichero de metadatos.
 
 ```{r}
 #| label: fig-medias-estacionales
@@ -119,11 +132,11 @@ legend(
 )
 ```
 
-Se observa un nivel medio de utilización notablemente inferior en invierno. Las demás estaciones presentan niveles más elevados, aunque conservan un incremento importante de los alquileres en las horas de la tarde. Esta comparación es **descriptiva**; no permite atribuir las diferencias exclusivamente a la temperatura o a una causa concreta.
+En invierno el uso medio es claramente inferior. Las demás estaciones alcanzan niveles más altos, pero todas conservan el fuerte aumento de las horas de la tarde. La comparación es **descriptiva**: no permite atribuir las diferencias únicamente a la temperatura ni a ninguna otra causa concreta.
 
-## Perfiles medios: lunes a viernes y fines de semana
+## Perfiles medios: de lunes a viernes y fin de semana
 
-También se comparan los promedios horarios de los días de lunes a viernes y de los sábados y domingos. Esta clasificación **no excluye los festivos que caen entre semana**, por lo que se evita etiquetar el primer grupo como días laborables estrictos.
+Comparamos también el perfil medio de los días de lunes a viernes con el de sábados y domingos. Esta división **no excluye los festivos entre semana**, por lo que el primer grupo no coincide exactamente con los días laborables.
 
 ```{r}
 #| label: fig-semana-fin-de-semana
@@ -142,7 +155,7 @@ matplot(
   col = c("#1D4ED8", "#C2410C"),
   xlab = "Hora del día",
   ylab = "Número medio de bicicletas alquiladas",
-  main = "Perfiles medios: lunes a viernes y fin de semana",
+  main = "Perfiles medios: de lunes a viernes y fin de semana",
   xaxt = "n"
 )
 axis(1, at = seq(0, 23, by = 3))
@@ -153,33 +166,33 @@ legend(
 )
 ```
 
-De lunes a viernes se identifica un pico matinal pronunciado, alrededor de las 8:00, y otro al final de la tarde, alrededor de las 18:00. Durante el fin de semana el aumento es más gradual y la demanda se concentra más en las horas de la tarde. Los perfiles son compatibles con distintos patrones de movilidad, aunque no permiten demostrar sus causas.
+De lunes a viernes aparecen un pico matinal marcado hacia las 8:00 y un segundo pico hacia las 18:00. En el fin de semana el crecimiento es más gradual y la demanda se concentra por la tarde. Los perfiles son compatibles con hábitos de movilidad distintos, pero no demuestran sus causas.
 
-# Representación funcional y selección del suavizado
+# Representación funcional y elección del suavizado
 
-## Criterio de selección de K y lambda
+## Criterio de elección de K y lambda
 
-Los datos anteriores se han dibujado como **series de 24 valores por día**. Para las técnicas de análisis funcional necesitamos representar cada jornada mediante una curva continua estimada. Se comparan dos familias de bases: **B-splines cúbicas** y **Fourier**.
+Hasta ahora los datos se han tratado como **series de 24 valores por día**. Para aplicar los métodos del análisis funcional hay que representar cada día mediante una curva continua estimada. Comparamos dos familias de bases: **B-splines cúbicas** y **Fourier**.
 
-Cada curva se aproxima mediante una combinación de (K) funciones base:
+Cada curva se aproxima mediante una combinación lineal de $K$ funciones base:
 
 $$\widehat{x}_i(t) = \sum_{k=1}^{K} c_{ik}\,\phi_k(t).$$
 
-El parámetro **(K)** determina cuántas funciones base pueden intervenir; el parámetro **(**\lambda) regula cuánto se penaliza la falta de suavidad. En ambos métodos se penaliza la curvatura mediante la integral de la derivada segunda al cuadrado, (\int [x_i''(t)]\^2,dt), multiplicada por (\lambda).
+$K$ determina cuántas funciones base intervienen, mientras que $\lambda$ regula cuánto se penaliza la falta de regularidad. En ambos casos la penalización se aplica a la curvatura, medida por la integral del cuadrado de la segunda derivada, $\int [x_i''(t)]^2\,dt$, multiplicada por $\lambda$.
 
-La combinación de parámetros se elige **minimizando la GCV media** de las 352 jornadas. Para una jornada con (n=24) observaciones, el criterio de validación cruzada generalizada puede escribirse como:
+La pareja de parámetros se elige **minimizando la GCV media** sobre los 352 días. Para un día con $n=24$ observaciones, el criterio de validación cruzada generalizada se escribe:
 
 $$\operatorname{GCV}(K,\lambda) =
 \frac{n\,\sum_{j=1}^{n}\left[y_j-\widehat{x}(t_j)\right]^2}
 {\left[n-\mathrm{df}(K,\lambda)\right]^2}.$$
 
-Aquí, el numerador mide el error de ajuste y el denominador penaliza una complejidad excesiva; (\mathrm{df}) representa los **grados de libertad efectivos** del ajuste. El programa calcula la GCV para cada jornada y utiliza el promedio para comparar configuraciones. Utilizar una configuración común para todas las jornadas facilita su comparación posterior, aunque no es una obligación matemática de todo análisis funcional.
+El numerador mide el error de ajuste y el denominador penaliza la complejidad; $\mathrm{df}$ son los **grados de libertad efectivos** del suavizado. La GCV se calcula para cada día y después se promedia. Usar la misma configuración para todos los días hace que las curvas sean comparables en los análisis posteriores, aunque no es una exigencia teórica.
 
-Se exploran valores de (\log\_{10}(\lambda)) entre **−4 y 6**, con paso **0,5**: esto equivale a penalizaciones desde (10\^{-4}) hasta (10\^6). Es una rejilla inicial amplia en escala logarítmica, no un intervalo universal. Posteriormente se comprobará si el mínimo queda en el interior de la rejilla y si es necesario ampliarla. Si algún valor de GCV no es finito, se excluye de la comparación; el código **no** elimina automáticamente todos los casos con grados de libertad próximos a 24.
+Exploramos $\log_{10}(\lambda)$ de **−4 a 6** con paso **0,5**, es decir, penalizaciones de $10^{-4}$ a $10^{6}$: una rejilla inicial amplia en escala logarítmica, de la que comprobaremos después que contiene el mínimo en su interior. Los valores de GCV no finitos se excluyen; el código **no** descarta automáticamente las configuraciones con grados de libertad cercanos a 24.
 
 ## Funciones auxiliares para la búsqueda GCV
 
-La primera función calcula la GCV media y los grados de libertad para **todas las combinaciones de (K) y (**\lambda) propuestas. La segunda representa, para cada (K), cómo cambia la GCV al variar (\lambda). Estas funciones se definen aquí y se utilizan después en las dos familias de bases.
+La primera función calcula la GCV media y los grados de libertad para **todas las combinaciones de** $K$ y $\lambda$; la segunda muestra, para cada $K$, cómo varía la GCV en función de $\lambda$. Las definimos aquí y las usamos con las dos familias de bases.
 
 ```{r}
 #| label: funciones-busqueda-gcv
@@ -216,7 +229,7 @@ grafico_gcv <- function(ris, titulo) {
   on.exit(par(op))
 
   matplot(
-    as.numeric(rownames(M)), M,
+    as.numeric(sub(",", ".", rownames(M), fixed = TRUE)), M,
     type = "l", lty = 1, lwd = 1.5,
     col = colores, log = "y",
     xlab = expression(log[10](lambda)),
@@ -247,11 +260,11 @@ grafico_min_por_K <- function(ris, mejor, titulo) {
 }
 ```
 
-El **primer gráfico de GCV** mostrará una curva por cada (K): no son perfiles de alquileres, sino valores del criterio de selección. El **segundo gráfico** mostrará, para cada (K), la GCV más baja obtenida al probar todos los valores de (\lambda). En ningún caso se eligen los parámetros «a ojo»: el mínimo se identifica numéricamente con `which.min()`.
+El **primer gráfico** tiene una curva para cada $K$: no son perfiles de alquileres, sino valores del criterio de selección. El **segundo** recoge, para cada $K$, la GCV más baja obtenida al variar $\lambda$. Los parámetros no se eligen «a ojo»: el mínimo se localiza numéricamente con `which.min()`.
 
-## Ajuste con bases B-spline
+## Suavizado con bases B-spline
 
-Las **B-splines cúbicas** (orden 4) se definen sobre el intervalo de horas observado, de 0 a 23. Sus funciones base tienen soporte local, una propiedad útil para representar cambios concentrados en franjas horarias concretas sin imponer periodicidad. Se evalúan valores de (K) entre **6 y 23**.
+Las **B-splines cúbicas** (orden 4) se definen sobre el intervalo horario observado, de 0 a 23. Sus funciones base tienen soporte local: pueden describir variaciones concentradas en franjas horarias concretas sin imponer periodicidad. Evaluamos $K$ de **6 a 23**.
 
 ```{r}
 #| label: fig-gcv-bspline
@@ -290,15 +303,33 @@ resultado_bs <- data.frame(
 resultado_bs
 ```
 
-El valor mínimo de GCV se obtiene con **K = `r migliore_bs$K`** funciones base y **lambda = `r signif(10^migliore_bs$log_lambda, 4)`**, con **`r round(migliore_bs$df, 2)` grados de libertad efectivos**. El primer gráfico permite apreciar la dependencia de la GCV respecto de la penalización; el segundo sintetiza, para cada (K), la mejor GCV alcanzada dentro de la rejilla. El mínimo seleccionado está en el interior de los intervalos explorados.
+La GCV mínima se obtiene con **K = 21** funciones base y **lambda = 0,03162**, lo que equivale a **16,5 grados de libertad efectivos**. El mínimo cae dentro de los intervalos explorados.
 
-Aunque se utilizan 21 funciones base, los grados de libertad efectivos son aproximadamente 16,5, debido a la penalización. Como cada jornada tiene 24 observaciones, este resultado conserva una flexibilidad considerable. La calidad visual de la reconstrucción se examinará **una sola vez**, en la sección conjunta de comparación con Fourier.
+Aunque se usan 21 funciones base, la penalización reduce los grados de libertad efectivos a unos 16,5: con 24 observaciones por día sigue habiendo una flexibilidad considerable. La calidad visual del ajuste se valora una sola vez, en la comparación con Fourier.
 
-## Ajuste con bases de Fourier
+**Estabilidad de la elección.** La GCV no varía de forma monótona con $K$: con solo 24 observaciones por curva influye mucho dónde caen los nodos respecto a las horas observadas. La tabla recoge las cinco mejores configuraciones.
 
-La base de **Fourier** representa las curvas mediante una constante y pares de funciones seno y coseno. Se utiliza un **período de 24 horas** y valores impares de (K) entre **5 y 23**. A diferencia de la base B-spline, la representación de Fourier es periódica: impone que el valor modelizado a las 24:00 coincida con el valor a las 00:00. El dato de las 24:00 no está observado en cada curva diaria, por lo que esta continuidad periódica constituye una hipótesis del modelo, no una igualdad comprobada en los datos.
+```{r}
+#| label: tabla-estabilidad-bspline
 
-Se aplica la misma búsqueda de parámetros utilizada para las B-splines.
+top_bs <- head(ris_bs[order(ris_bs$gcv), ], 5)
+data.frame(
+  K = top_bs$K,
+  Lambda = signif(10^top_bs$log_lambda, 3),
+  GCV_media = round(top_bs$gcv, 0),
+  Diferencia_vs_minimo = sprintf("%+.1f %%", 100 * (top_bs$gcv / migliore_bs$gcv - 1)),
+  Grados_libertad = round(top_bs$df, 2),
+  row.names = NULL
+)
+```
+
+Todas quedan a menos de un 15 % del mínimo, con entre 13 y 18 grados de libertad efectivos: el nivel de suavizado es estable, aunque el valor exacto de $K$ no lo sea. Mantenemos el mínimo global ($K = 21$).
+
+## Suavizado con bases de Fourier
+
+La base de **Fourier** está formada por una constante y por pares de senos y cosenos. Usamos un **periodo de 24 horas** y valores impares de $K$ de **5 a 23**. A diferencia de las B-splines, la representación es periódica: obliga a que la curva a las 24:00 coincida con la de las 00:00. El valor de las 24:00 no se observa, así que esta continuidad es una hipótesis del modelo, no un hecho comprobado en los datos.
+
+La búsqueda de parámetros es la misma que con las B-splines.
 
 ```{r}
 #| label: fig-gcv-fourier
@@ -337,13 +368,13 @@ resultado_fo <- data.frame(
 resultado_fo
 ```
 
-Entre las configuraciones evaluadas, Fourier selecciona **K = `r migliore_fo$K`**, **lambda = `r signif(10^migliore_fo$log_lambda, 4)`** y **`r round(migliore_fo$df, 2)` grados de libertad efectivos**. También aquí el valor óptimo de la penalización queda dentro de la rejilla inicial. El ajuste tiene menos grados de libertad efectivos que la solución B-spline, pero esto no implica por sí solo que describa mejor los perfiles horarios.
+Con Fourier la elección recae en **K = 15** y **lambda = 0,03162**, con **13,88 grados de libertad efectivos**; también aquí el mínimo es interior a la rejilla. Los grados de libertad son menos que con las B-splines, pero eso por sí solo no indica qué base describe mejor los perfiles.
 
-# Comparación y selección de la representación funcional
+# Comparación y elección de la representación funcional
 
 ## Comparación numérica
 
-Los dos métodos se vuelven a ajustar con sus respectivos parámetros óptimos. Se comparan la **GCV media**, los **grados de libertad efectivos** y el **RMSE** (raíz del error cuadrático medio) entre las observaciones y los valores ajustados. El RMSE se expresa en bicicletas por hora y es un **error de ajuste sobre los mismos datos**, no un error de predicción en jornadas nuevas.
+Volvemos a ajustar las dos bases con sus parámetros óptimos y comparamos la **GCV media**, los **grados de libertad efectivos** y el **RMSE** entre valores observados y estimados. El RMSE se expresa en bicicletas por hora y mide el **error de ajuste sobre los mismos datos**, no un error de predicción sobre días nuevos.
 
 ```{r}
 #| label: tabla-comparacion-bases
@@ -373,27 +404,37 @@ confronto <- data.frame(
   RMSE = c(
     sqrt(mean((eval.fd(ore, aj_bs$fd) - y)^2)),
     sqrt(mean((eval.fd(ore, aj_fo$fd) - y)^2))
+  ),
+  # Error en los extremos del dominio (horas 0 y 23), donde actúa la periodicidad de Fourier
+  RMSE_extremos = c(
+    sqrt(mean((eval.fd(c(0, 23), aj_bs$fd) - y[c(1, 24), ])^2)),
+    sqrt(mean((eval.fd(c(0, 23), aj_fo$fd) - y[c(1, 24), ])^2))
   )
 )
+
+# RMSE de cada día con las dos bases
+rmse_dia_bs <- sqrt(colMeans((eval.fd(ore, aj_bs$fd) - y)^2))
+rmse_dia_fo <- sqrt(colMeans((eval.fd(ore, aj_fo$fd) - y)^2))
 
 # Tabla de presentación con los mismos valores, redondeados.
 data.frame(
   Base = confronto$base,
   K = confronto$K,
   Lambda = round(confronto$lambda, 5),
-  DF_efectivos = round(confronto$df, 2),
+  GL_efectivos = round(confronto$df, 2),
   GCV_media = round(confronto$GCV_medio, 2),
-  RMSE = round(confronto$RMSE, 2)
+  RMSE = round(confronto$RMSE, 2),
+  RMSE_horas_0_y_23 = round(confronto$RMSE_extremos, 2)
 )
 ```
 
-Las B-splines alcanzan la GCV media **más baja** en esta búsqueda (aproximadamente **`r round(100 * (mean(aj_fo$gcv) - mean(aj_bs$gcv)) / mean(aj_fo$gcv), 2)` % menor** que la de Fourier). La diferencia es moderada y no debe interpretarse como una superioridad absoluta. Además, un valor idéntico de (\lambda) en ambas bases **no implica el mismo nivel efectivo de suavizado**, porque las propiedades de las bases son distintas.
+Las B-splines tienen una GCV media apenas un 2,65 % inferior a la de Fourier. La diferencia clara está en los extremos: a las horas 0 y 23 el error de Fourier es unas 9 veces mayor, porque la periodicidad obliga a enlazar las 24:00 con las 00:00, mientras que en los datos ambos niveles son distintos (media de 693 a las 23:00 frente a 561 a las 00:00).
 
-## Verificación visual de los ajustes
+## Comprobación visual de los ajustes
 
-### Perfiles suavizados: muestra de 24 jornadas
+### Perfiles suavizados: muestra de 24 días
 
-Para evitar un gráfico ilegible de 352 curvas superpuestas, se seleccionan **24 jornadas distribuidas a lo largo del período de observación**. En los dos paneles se utilizan las **mismas fechas y la misma escala vertical**. La comparación muestra la diversidad de formas, pero **no sustituye** a los cálculos realizados con las 352 curvas.
+Para no obtener un gráfico ilegible con 352 curvas, seleccionamos **24 días repartidos a lo largo de todo el periodo**, con **las mismas fechas y la misma escala vertical** en los dos paneles. La comparación muestra la variedad de formas, pero **no sustituye** a los cálculos realizados sobre todas las curvas.
 
 ```{r}
 #| label: fig-perfiles-suavizados-muestra
@@ -403,7 +444,7 @@ Para evitar un gráfico ilegible de 352 curvas superpuestas, se seleccionan **24
 
 grilla <- seq(0, 23, length.out = 200)
 
-# Índices de 24 jornadas repartidas por el período observado.
+# Índices de 24 días repartidos por el periodo observado.
 giorni_visualizzati <- unique(round(seq(1, ncol(y), length.out = 24)))
 
 curve_bs <- eval.fd(grilla, aj_bs$fd)[, giorni_visualizzati, drop = FALSE]
@@ -433,9 +474,9 @@ matplot(
 par(op)
 ```
 
-### Observaciones y curvas ajustadas: dos jornadas concretas
+### Observaciones y curvas estimadas: dos días comparados
 
-Se examinan **la primera jornada de lunes a viernes** y **la primera jornada de fin de semana** de la muestra. Los puntos corresponden a alquileres observados, mientras que las dos líneas representan los ajustes funcionales. Los ejemplos permiten observar si se conservan los principales picos horarios, pero no demuestran la calidad del ajuste para todas las fechas.
+Examinamos **el primer día de lunes a viernes** y **el primer día de fin de semana** de la muestra. Los puntos son los alquileres observados y las líneas, las dos curvas estimadas. Los ejemplos muestran si se conservan los picos principales, pero no demuestran la calidad del ajuste para todos los días.
 
 ```{r}
 #| label: fig-comparacion-dos-jornadas
@@ -482,13 +523,15 @@ for (g in giorni_esempio) {
 par(op)
 ```
 
-La inspección de estas dos jornadas permite comprobar visualmente que ambos métodos pueden reproducir estructuras horarias parecidas. Las diferencias locales, especialmente en los picos y cerca de los extremos del día, deben interpretarse a partir de los gráficos generados y no suponerse de antemano. En cualquier caso, una inspección de dos días no permite descartar anomalías de ajuste en otras jornadas.
+En estos dos días ambas bases reproducen una estructura horaria parecida. Las diferencias locales, sobre todo en los picos y en los extremos del día, deben leerse en los gráficos; en cualquier caso, dos días no bastan para descartar problemas de ajuste en otras fechas.
 
-## Elección de la base funcional
+## Elección de la base
 
-La comparación numérica favorece **las B-splines** porque presentan la GCV media más baja entre las configuraciones evaluadas. Esta decisión también tiene una justificación teórica: las B-splines disponen de **soporte local** y no imponen que una curva diaria se prolongue periódicamente. Fourier puede representar bien patrones cíclicos, pero su condición de periodicidad a las 24 horas es una hipótesis adicional que no necesitamos imponer para cada día.
+La comparación numérica favorece a las **B-splines**, que tienen la GCV media más baja. La elección tiene además una justificación teórica: las B-splines tienen **soporte local** y no obligan a la curva diaria a repetirse periódicamente. Fourier describe bien los fenómenos cíclicos, pero la periodicidad de 24 horas es una hipótesis adicional que aquí no hace falta, y el error mucho mayor a las horas 0 y 23 muestra que tiene un coste real precisamente en los extremos del día.
 
-No se concluye que Fourier sea inadecuada: la diferencia de GCV es limitada y ambos métodos pueden producir perfiles semejantes. Se selecciona B-spline para las etapas posteriores, con la salvedad de que la elección depende del criterio y de las rejillas estudiadas. Los gráficos sirven de comprobación descriptiva complementaria, no sustituyen la selección por GCV.
+El suavizado no obliga a que las curvas sean positivas: algunos valores nocturnos resultan ligeramente negativos (mínimo −23,3), un efecto despreciable a esta escala.
+
+Esto no significa que Fourier sea inadecuada: la diferencia de GCV es pequeña y las dos bases producen perfiles parecidos. Elegimos las B-splines para los análisis siguientes, teniendo presente que la elección depende del criterio y de las rejillas exploradas.
 
 ```{r}
 #| label: seleccion-base-final
@@ -502,33 +545,58 @@ curve_fd <- if (mean(aj_bs$gcv) <= mean(aj_fo$gcv)) {
 cat("Base funcional seleccionada:", curve_fd$basis$type, "\n")
 ```
 
-# Analisi descrittiva funzionale
+# Análisis descriptivo funcional
 
-A partire dalla rappresentazione funzionale scelta (base B-spline), si studiano le caratteristiche principali del campione di curve. Le funzioni $x_i(t)$ sono sostituite dalle loro stime $\hat{x}_i(t)$, quindi la qualità di tutte le analisi che seguono dipende dalla qualità dello smoothing. Per i metodi che lavorano su valori discreti (profondità, boxplot funzionale, MS-plot), le curve vengono valutate su una griglia fine del dominio $[0, 23]$.
+A partir de aquí trabajamos con las curvas B-spline estimadas $\hat{x}_i(t)$, tratando cada día como una única función de la hora y no como 24 números independientes. El análisis descriptivo responde, por orden, a cuatro preguntas:
+
+1.  **Media**: ¿cuál es el perfil diario típico y cómo cambia entre los días de lunes a viernes y el fin de semana?
+2.  **Variabilidad**: ¿en qué horas se diferencian más los días entre sí?
+3.  **Covarianza**: ¿se mueven las horas a la vez? Un día con mucho uso por la mañana, ¿lo tiene también por la tarde?
+4.  **Derivada**: ¿cuándo y a qué velocidad crece o disminuye el uso?
+
+Para la profundidad, el boxplot funcional y el MS-Plot, las curvas se evalúan en una rejilla más fina que las horas observadas, con paso de 15 minutos en $[0, 23]$.
 
 ```{r}
+#| label: preparacion-descriptiva
+#| message: false
+
 library(fdaoutlier)
 library(tidyverse)
 
-griglia <- seq(0, 23, by = 0.25)                         # [NON LEZIONI] griglia più fine delle 24 ore osservate (la lezione valuta sui soli punti osservati) ### cos'è
-mat_curve <- t(eval.fd(griglia, curve_fd))               # 352 x n_griglia: curve per righe, come richiesto da fdaoutlier
-feriali <- which(!metadatos$Fin_de_semana)               # [NON LEZIONI] indici dei giorni feriali
-weekend <- which(metadatos$Fin_de_semana)                # [NON LEZIONI] indici dei giorni di weekend
+# Rejilla de evaluación cada 15 minutos (93 puntos), más fina que las 24 horas observadas:
+# así profundidades y bandas se calculan sobre la curva suavizada y no solo en las horas observadas.
+griglia <- seq(0, 23, by = 0.25)
+mat_curve <- t(eval.fd(griglia, curve_fd))   # 352 x 93: curvas por filas, como exige fdaoutlier
+feriali <- which(!metadatos$Fin_de_semana)   # índices de lunes a viernes
+weekend <- which(metadatos$Fin_de_semana)    # índices de sábados y domingos
+
+# Nombres de los días y de las estaciones en castellano, independientes del idioma del sistema
+dias_es <- c("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+dia_semana_es <- function(fechas) dias_es[as.integer(format(as.Date(fechas), "%u"))]
+estacion_es <- c(Winter = "invierno", Spring = "primavera", Summer = "verano", Autumn = "otoño")
+
+# Lluvia diaria (mm) a partir del fichero original, para caracterizar los días atípicos
+bike_orig <- read.csv("../data/SeoulBikeData.csv", check.names = FALSE, fileEncoding = "latin1")
+col_lluvia <- grep("Rainfall", names(bike_orig), value = TRUE)
+lluvia_diaria <- tapply(bike_orig[[col_lluvia]], as.Date(bike_orig$Date, "%d/%m/%Y"), sum)
+metadatos$Lluvia_mm <- as.numeric(lluvia_diaria[as.character(as.Date(metadatos$Fecha))])
+stopifnot(!anyNA(metadatos$Lluvia_mm))
 ```
 
-## Media funzionale
+## Media funcional
 
-La media funzionale $\hat{\mu}(t) = \frac{1}{N}\sum_{i=1}^{N} \hat{x}_i(t)$ si ottiene come media punto per punto delle curve e rappresenta il profilo giornaliero medio di utilizzo. Il campione contiene due tipologie di giornata molto diverse (feriali e weekend), quindi la media globale è una forma intermedia che non coincide con nessuna delle due. Per questo si rappresentano anche le medie dei due gruppi.
+La media funcional $\hat{\mu}(t) = \frac{1}{N}\sum_{i=1}^{N} \hat{x}_i(t)$ es el perfil diario medio. Como la muestra mezcla días de lunes a viernes y fines de semana, mostramos también la media de cada grupo.
 
 ```{r}
+#| label: fig-media-funcional
 #| fig-width: 11
 #| fig-height: 6.5
 #| fig-dpi: 150
 
-# Media funzionale globale
+# Media funcional global
 media_globale <- mean.fd(curve_fd)
 
-# Tutte le curve giornaliere
+# Todas las curvas diarias
 plot.fd(
   curve_fd,
   main = "Perfiles diarios y media funcional",
@@ -542,7 +610,7 @@ plot.fd(
 
 axis(1, at = seq(0, 23, by = 3))
 
-# Media funzionale in evidenza
+# Media funcional destacada
 lines(
   media_globale,
   col = "steelblue4",
@@ -559,19 +627,37 @@ legend(
 )
 ```
 
-\<\<\< INSERIRE COMMENTO SUL GRAFFICO \>\>\>
+```{r}
+#| label: valores-media
+#| include: false
+
+# Valores de la media en horas concretas
+mu_h <- function(fdobj, h) round(as.numeric(eval.fd(h, fdobj)))
+
+```
+
+El gráfico superpone las 352 curvas diarias (en gris) a la media funcional (en azul). La media tiene la forma típica de un servicio que se usa para ir al trabajo y volver:
+
+- alcanza el **mínimo nocturno** hacia las 4:00 (137 bicicletas);
+- sube con rapidez hasta un **primer pico a las 8:00** (948);
+- baja hasta un **valle a media mañana**, hacia las 10:00 (554);
+- vuelve a subir lentamente durante toda la tarde hasta el **máximo absoluto a las 18:00** (1.478);
+- desciende de forma gradual por la noche.
+
+Alrededor de la media, sin embargo, las curvas están muy dispersas. A las 18:00, el 90 % central de los días va de unas 154 a 2.975 bicicletas: la diferencia entre unos días y otros es mayor que todo el recorrido de la media a lo largo del día. La media describe bien la **forma** típica, pero no el **nivel**, que cambia mucho con la estación y la meteorología (véanse los perfiles por estación). Además, la muestra mezcla dos tipos de día distintos, que el gráfico siguiente separa.
 
 ```{r}
+#| label: fig-media-por-tipo
 #| fig-width: 11
 #| fig-height: 6.5
 #| fig-dpi: 150
 
-# Calcolo delle tre medie funzionali
+# Medias funcionales: global y por tipo de día
 media_globale <- mean.fd(curve_fd)
 media_feriali <- mean.fd(curve_fd[feriali])
 media_weekend <- mean.fd(curve_fd[weekend])
 
-# Griglia per determinare i limiti del grafico
+# Rejilla para fijar los límites del gráfico
 griglia_media <- seq(0, 23, length.out = 200)
 
 limiti_y <- range(
@@ -580,10 +666,10 @@ limiti_y <- range(
   eval.fd(griglia_media, media_weekend)
 )
 
-# Media globale
+# Media global
 plot(
   media_globale,
-  main = "Media funcional: comparación por tipo de día",
+  main = "Media funcional por tipo de día",
   xlab = "Hora del día",
   ylab = "Bicicletas alquiladas",
   col = "steelblue4",
@@ -594,14 +680,14 @@ plot(
 
 axis(1, at = seq(0, 23, by = 3))
 
-# Media dal lunedì al venerdì
+# Media de lunes a viernes
 lines(
   media_feriali,
   col = "darkgreen",
   lwd = 2.5
 )
 
-# Media del weekend
+# Media de fin de semana
 lines(
   media_weekend,
   col = "darkorange3",
@@ -622,22 +708,32 @@ legend(
 )
 ```
 
-\<\<\< INSERIRE COMMENTO SUL GRAFFICO \>\>\>
+Las dos medias tienen formas claramente distintas:
 
-## Variabilità funzionale
+- **De lunes a viernes** la curva es **bimodal**, con un pico a las 8:00 (1.164 bicicletas) y otro más alto a las 18:00 (1.619), separados por un valle a mediodía. Los dos picos coinciden con las horas de entrada y salida del trabajo y de los centros de estudio: es el perfil de la **movilidad cotidiana** por motivos laborales.
+- **En el fin de semana** desaparece el pico de la mañana (a las 8:00 solo hay 414 bicicletas). El uso crece de forma gradual desde media mañana hasta un **máximo amplio y plano** por la tarde (1.145 a las 17:00), propio de un uso **recreativo** sin horarios fijos.
 
-La deviazione standard funzionale $\hat{\sigma}(t)$, radice quadrata di $\hat{\sigma}^2(t) = \frac{1}{N-1}\sum_{i=1}^{N}(\hat{x}_i(t) - \hat{\mu}(t))^2$, misura in ogni ora quanto le giornate si discostano dal profilo medio. Indica quindi in quali momenti della giornata il comportamento degli utenti è più variabile.
+Las curvas se cruzan varias veces. El fin de semana supera a los días de lunes a viernes entre las 10:00 y las 16:45 aproximadamente, y también en las primeras horas de la madrugada, hasta las 4:30 más o menos (a las 4:00, 175 frente a 122), lo que sugiere desplazamientos nocturnos en las noches del viernes y del sábado. En las horas punta, en cambio, los días de lunes a viernes quedan claramente por encima.
+
+La media global está muy cerca de la de lunes a viernes, porque 251 de los 352 días pertenecen a ese grupo, y suaviza ligeramente sus picos. Sin embargo, es la media de dos formas distintas y no representa bien ninguno de los dos tipos de día. Esta heterogeneidad reaparecerá en la detección de atípicos y en las componentes principales.
+
+## Variabilidad funcional
+
+La desviación típica funcional $\hat{\sigma}(t)$, raíz de $\hat{\sigma}^2(t) = \frac{1}{N-1}\sum_{i=1}^{N}(\hat{x}_i(t) - \hat{\mu}(t))^2$, indica en qué horas los días se alejan más del perfil medio.
 
 ```{r}
+#| label: fig-desviacion-tipica
 #| fig-width: 11
 #| fig-height: 6
 #| fig-dpi: 150
 
+sd_fd <- sd.fd(curve_fd)
+
 plot(
-  sd.fd(curve_fd),
-  main = "Desviación estándar funcional",
+  sd_fd,
+  main = "Desviación típica funcional",
   xlab = "Hora del día",
-  ylab = "Desviación estándar (bicicletas alquiladas)",
+  ylab = "Desviación típica (bicicletas alquiladas)",
   col = "steelblue4",
   lwd = 3,
   xaxt = "n"
@@ -645,29 +741,39 @@ plot(
 
 axis(1, at = seq(0, 23, by = 3))
 grid(nx = NA, ny = NULL, col = "gray90", lty = 1)
+
+# Coeficiente de variación puntual sigma(t) / mu(t) en horas representativas
+horas_cv <- c(4, 8, 12, 18, 22)
+cv_horas <- round(as.numeric(eval.fd(horas_cv, sd_fd)) /
+                  as.numeric(eval.fd(horas_cv, media_globale)), 2)
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+La desviación típica reproduce casi exactamente la forma de la media: es mínima de madrugada, hacia las 4:00 (88 bicicletas), y tiene dos máximos en las horas punta, a las 8:00 (663) y sobre todo a las 18:00 (946). Dicho de otro modo, los días se diferencian más precisamente en las horas en que más bicicletas se usan.
 
-## Covarianza funzionale
+Para saber si esta variabilidad es solo una consecuencia del nivel, comparamos $\hat{\sigma}(t)$ con $\hat{\mu}(t)$ mediante el coeficiente de variación puntual $\hat{\sigma}(t)/\hat{\mu}(t)$. A las 4:00, 8:00, 12:00, 18:00 y 22:00 vale, respectivamente, 0,64; 0,70; 0,57; 0,64 y 0,68, y a lo largo de todo el día se mantiene entre 0,56 y 0,76 aproximadamente. Se extraen dos conclusiones:
 
-La funzione di covarianza $\hat{\gamma}(s, t) = \frac{1}{N-1}\sum_{i=1}^{N}(\hat{x}_i(s) - \hat{\mu}(s))(\hat{x}_i(t) - \hat{\mu}(t))$ misura la relazione tra l'utilizzo in due ore diverse della giornata. È simmetrica e sulla diagonale ($s = t$) restituisce la varianza. Valori elevati fuori dalla diagonale indicano ore che tendono a essere alte o basse insieme nelle stesse giornate.
+- El cociente es **bastante estable**, así que la variabilidad es sobre todo **de nivel**: un día con más uso lo tiene, más o menos en la misma proporción, a todas las horas, como si toda la curva se multiplicara por un factor (estación, temperatura, lluvia).
+- El cociente es algo mayor en las horas punta de la mañana (6:00–8:00) y de la noche (20:00–21:00) y menor a mediodía. En esas horas, a la diferencia de nivel se suma la diferencia de **forma** entre los días de lunes a viernes y el fin de semana vista en el apartado anterior.
+
+## Covarianza funcional
+
+La covarianza $\hat{\gamma}(s, t) = \frac{1}{N-1}\sum_{i=1}^{N}(\hat{x}_i(s) - \hat{\mu}(s))(\hat{x}_i(t) - \hat{\mu}(t))$ indica si dos horas tienden a estar a la vez por encima o por debajo de la media. En el mapa de calor, la **diagonal** ($s = t$) contiene la varianza $\hat{\sigma}^2(t)$ de cada hora. Los puntos **fuera de la diagonal** indican en qué medida dos horas distintas se mueven juntas: los tonos rojos corresponden a covarianza positiva y los azules, a covarianza negativa.
 
 ```{r}
+#| label: fig-covarianza
 #| fig-width: 11
 #| fig-height: 7
 #| fig-dpi: 150
 
-# Calcolo della covarianza funzionale
+# Covarianza funcional
 cov_bifd <- var.fd(curve_fd)
 
-# Valutazione della covarianza sulla griglia oraria
+# Evaluación en la rejilla
 cov_mat <- eval.bifd(griglia, griglia, cov_bifd)
 
-# Scala simmetrica rispetto a zero
+# Escala simétrica respecto a cero
 limite <- max(abs(cov_mat), na.rm = TRUE)
 
-# Mappa della covarianza funzionale
 filled.contour(
   griglia, griglia, cov_mat,
   color.palette = function(n) hcl.colors(n, "Blue-Red 3"),
@@ -683,29 +789,59 @@ filled.contour(
 )
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
-
-## Derivata funzionale
-
-La derivata prima $x_i'(t)$ rappresenta la velocità di variazione dell'utilizzo. Il massimo della derivata media corrisponde all'ora in cui i noleggi crescono più rapidamente, il minimo a quella in cui calano più rapidamente. Poiché i due tipi di giornata hanno dinamiche diverse, l'analisi viene fatta anche separatamente per feriali e weekend. La stima delle derivate è sensibile allo smoothing, e il valore di $\lambda$ scelto con la GCV garantisce curve sufficientemente regolari.
-
-### Derivate prime delle curve giornaliere
+La covarianza depende también de la escala: es grande donde la varianza es grande, es decir, por la tarde. Para comparar horas con niveles distintos la acompañamos de la **correlación**, que la normaliza entre −1 y 1, calculada entre algunas horas representativas.
 
 ```{r}
+#| label: tabla-correlacion-horas
+
+horas_rep <- c(0, 4, 8, 12, 15, 18, 21)
+cor_horas <- round(cov2cor(eval.bifd(horas_rep, horas_rep, cov_bifd)), 2)
+dimnames(cor_horas) <- list(paste0(horas_rep, "h"), paste0(horas_rep, "h"))
+knitr::kable(cor_horas, caption = "Correlación funcional entre horas representativas")
+```
+
+**Covarianza.** La covarianza es **positiva en todo el dominio**: no hay parejas de horas que se muevan en sentidos opuestos. Un día que está por encima de la media en una hora tiende a estarlo en todas las demás, la misma conclusión que se obtenía con el coeficiente de variación: existe un fuerte **efecto de nivel** común a todo el día. La covarianza es máxima en el bloque 17:00–21:00, alrededor de la diagonal a las 18:00, porque es ahí donde la varianza es más alta.
+
+**Correlación.** La tabla muestra una estructura más fina, con bloques de horas próximas muy correlacionadas entre sí:
+
+- **madrugada**: 0h–4h, con una correlación de 0,92;
+- **mediodía**: 12h–15h, con una correlación de 0,91;
+- **noche**: 18h–21h, con una correlación de 0,92.
+
+La hora más interesante son las 8:00:
+
+- está **poco correlacionada** con la madrugada (8h–4h: 0,35) y con el principio de la tarde (8h–15h: 0,42);
+- está **muy correlacionada** con el pico de la tarde (8h–18h: 0,78).
+
+Por tanto, los días con un pico matinal fuerte tienen también un pico vespertino fuerte, es decir, son días de lunes a viernes con desplazamientos al trabajo. En cambio, un principio de tarde con mucha actividad no implica una mañana concurrida, porque es lo típico del fin de semana. La variabilidad entre días tiene, pues, dos fuentes: un **nivel** común a todas las horas y un **tipo de día** que desplaza el uso de las horas punta al centro del día. Las componentes principales funcionales recuperarán estas dos fuentes.
+
+## Derivada funcional
+
+La primera derivada $x_i'(t)$ mide la velocidad a la que cambia el uso, en bicicletas por hora:
+
+- es **positiva** cuando los alquileres están aumentando;
+- es **negativa** cuando están disminuyendo;
+- es **nula** en los máximos y mínimos de la curva.
+
+Las curvas suavizadas pueden derivarse directamente, de modo que la derivada es una de las informaciones que el enfoque funcional añade a los 24 valores observados. La analizamos también separando los días de lunes a viernes y el fin de semana. En los extremos del dominio (horas 0 y 23) la derivada de la spline es poco fiable, porque allí la curva está sujeta por menos observaciones.
+
+### Primeras derivadas de las curvas diarias
+
+```{r}
+#| label: fig-derivadas
 #| fig-width: 11
 #| fig-height: 6.5
 #| fig-dpi: 150
 
-# Calcolo delle derivate prime
+# Primeras derivadas
 deriv_fd <- deriv.fd(curve_fd, Lfdobj = 1)
 
-# Griglia di valutazione
+# Rejilla de evaluación
 griglia_deriv <- seq(0, 23, length.out = 200)
 
-# Valutazione delle derivate giornaliere
+# Derivadas diarias evaluadas en la rejilla
 valori_deriv <- eval.fd(griglia_deriv, deriv_fd)
 
-# Visualizzazione delle derivate
 matplot(
   griglia_deriv,
   valori_deriv,
@@ -713,7 +849,7 @@ matplot(
   lty = 1,
   lwd = 0.6,
   col = adjustcolor("gray40", alpha.f = 0.12),
-  main = "Derivadas primeras de los perfiles diarios",
+  main = "Primeras derivadas de los perfiles diarios",
   xlab = "Hora del día",
   ylab = "Variación de alquileres por hora",
   xaxt = "n"
@@ -721,28 +857,32 @@ matplot(
 
 axis(1, at = seq(0, 23, by = 3))
 
-# Linea di riferimento: variazione nulla
+# Referencia: variación nula
 abline(h = 0, col = "gray50", lty = 2, lwd = 1.5)
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+El gráfico muestra la derivada de cada día; la línea discontinua marca la variación nula. Las derivadas se concentran cerca de cero de madrugada y a mediodía, cuando el uso apenas cambia. En cambio, se abren mucho en dos ventanas:
 
-### Derivata funzionale media
+- **entre las 6:00 y las 9:00**, con una subida rápida hacia el pico de la mañana (derivadas positivas) seguida enseguida de una bajada (derivadas negativas);
+- **entre las 16:00 y las 20:00**, con el mismo comportamiento alrededor del pico de la tarde; es la ventana de mayor dispersión.
+
+La amplitud de estas oscilaciones depende tanto del nivel del día como de su tipo. Un día laborable con mucho uso presenta subidas y bajadas pronunciadas. Un día de invierno o de fin de semana tiene derivadas pequeñas, porque su curva es baja o no tiene pico matinal.
+
+### Derivada funcional media
 
 ```{r}
+#| label: fig-derivada-media
 #| fig-width: 11
 #| fig-height: 6.5
 #| fig-dpi: 150
 
-# Calcolo della derivata media
+# Derivada media
 media_deriv <- mean.fd(deriv_fd)
 
-# Valutazione sulla griglia
 valori_media_deriv <- as.vector(
   eval.fd(griglia_deriv, media_deriv)
 )
 
-# Grafico della derivata media
 plot(
   griglia_deriv,
   valori_media_deriv,
@@ -757,32 +897,46 @@ plot(
 
 axis(1, at = seq(0, 23, by = 3))
 
-# Linea di riferimento
 abline(h = 0, col = "gray50", lty = 2, lwd = 1.5)
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+La derivada media resume el ritmo típico del día. Donde corta el cero, la media funcional tiene un máximo o un mínimo: hacia las 5:00 (mínimo nocturno), las 8:00 (pico de la mañana), las 10:00 (valle de media mañana) y las 18:00 (pico de la tarde).
 
-### Tabella delle ore di massima crescita e diminuzione
+- **Mañana.** La derivada alcanza su máximo hacia las 6:35 (434 bicicletas/hora) y su mínimo hacia las 9:00 (−309). La subida y la bajada son pronunciadas y muy seguidas, por lo que el pico matinal es **estrecho y concentrado** en pocas horas.
+- **Tarde.** De las 10:00 a las 18:00 la derivada se mantiene positiva. Es pequeña hasta mediodía y se acelera hasta un segundo máximo hacia las 16:45 (unas 335 bicicletas/hora): el uso crece de forma continua durante toda la tarde.
+- **Noche.** Tras el pico de las 18:00 la derivada pasa a ser negativa, con el descenso más rápido hacia las 19:10 (unas −270 bicicletas/hora), y la bajada continúa hasta la madrugada.
+
+El pico de la tarde es, por tanto, **asimétrico y más ancho** que el de la mañana: va precedido de una larga subida gradual y seguido de un descenso repartido en varias horas.
+
+### Horas de máximo crecimiento y disminución
 
 ```{r}
-# Funzione per individuare l'ora di massima crescita
+#| label: tabla-derivadas
+
+# Hora de máximo crecimiento
 ora_crescita <- function(fdobj) {
   valori <- as.vector(eval.fd(griglia_deriv, fdobj))
   griglia_deriv[which.max(valori)]
 }
 
-# Funzione per individuare l'ora di massima diminuzione
+# Hora de máxima disminución en todo el dominio
 ora_calo <- function(fdobj) {
   valori <- as.vector(eval.fd(griglia_deriv, fdobj))
   griglia_deriv[which.min(valori)]
 }
 
-# Derivate medie per gruppo
+# Hora de máxima disminución excluyendo la primera y la última hora,
+# donde la derivada de la spline es menos fiable
+interior <- griglia_deriv >= 1 & griglia_deriv <= 22
+ora_calo_interior <- function(fdobj) {
+  valori <- as.vector(eval.fd(griglia_deriv, fdobj))
+  griglia_deriv[interior][which.min(valori[interior])]
+}
+
+# Derivadas medias por grupo
 deriv_feriali <- mean.fd(deriv_fd[feriali])
 deriv_weekend <- mean.fd(deriv_fd[weekend])
 
-# Tabella riassuntiva
 resumen_derivadas <- data.frame(
   Grupo = c(
     "Todos los días",
@@ -798,63 +952,72 @@ resumen_derivadas <- data.frame(
     ora_calo(media_deriv),
     ora_calo(deriv_feriali),
     ora_calo(deriv_weekend)
+  ),
+  Hora_max_disminucion_1a22h = c(
+    ora_calo_interior(media_deriv),
+    ora_calo_interior(deriv_feriali),
+    ora_calo_interior(deriv_weekend)
   )
 )
 
 knitr::kable(
   resumen_derivadas,
   digits = 2,
-  caption = "Horas de máximo crecimiento y disminución de los alquileres"
+  col.names = c("Grupo", "Máx. crecimiento (h)", "Máx. disminución (h)",
+                "Máx. disminución, 1–22 h"),
+  caption = "Horas de máximo crecimiento y máxima disminución de los alquileres"
 )
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+Las horas de la tabla están en forma decimal: por ejemplo, 6,59 corresponde a las 6:35 y 9,02 a las 9:01.
 
-# Individuazione delle curve atipiche
+- **Todos los días y de lunes a viernes.** Las dos filas coinciden, porque los días de lunes a viernes son la mayoría de la muestra y determinan la derivada media. El crecimiento más rápido se produce hacia las 6:35, cuando empiezan los desplazamientos al trabajo, y el descenso más rápido hacia las 9:00, una vez pasado el pico de la mañana.
+- **Fin de semana.** El crecimiento máximo llega más tarde, hacia las 7:25, y es mucho más lento: 152 bicicletas/hora frente a 562 de lunes a viernes. La máxima disminución calculada en todo el dominio cae a las 23:00, pero es un efecto de borde de la spline. Excluyendo la primera y la última hora, se sitúa hacia las 22:00, es decir, al final de la noche y no después de un pico matinal.
 
-### Profundidad funcional y mediana
+En conjunto, el fin de semana no presenta transiciones bruscas: el uso aumenta y disminuye de forma gradual, mientras que de lunes a viernes está marcado por los horarios laborales.
 
-Para identificar la curva más representativa en términos de centralidad, se utiliza la profundidad de banda modificada (*Modified Band Depth*, MBD).
+# Detección de curvas atípicas
 
-Este criterio mide la proporción del dominio en la que cada curva se encuentra dentro de las bandas formadas por pares de curvas de la muestra. Cuanto mayor sea su profundidad, más central se considera la curva.
+## Profundidad funcional y mediana
 
-La mediana funcional se define como la curva observada que alcanza la máxima profundidad MBD. A diferencia de la media funcional, corresponde a una jornada concreta del conjunto de datos.
+Para localizar la curva más central utilizamos la *Modified Band Depth* (MBD), que mide en qué proporción del dominio una curva queda dentro de las bandas formadas por los pares de curvas de la muestra.
 
-En el gráfico se comparan la media funcional global y la mediana MBD, destacadas sobre el conjunto de perfiles diarios suavizados.
+La mediana funcional es el día observado con mayor profundidad.
 
 ```{r}
-# Calcolo della Modified Band Depth
+#| label: profundidad-mbd
+
+# Modified Band Depth
 depths <- fdaoutlier::modified_band_depth(mat_curve)
 
-# Identificazione della giornata più centrale
+# Día más central
 median_index <- which.max(depths)
 
 cat(
   "Fecha de la mediana funcional:",
-  as.character(metadatos$Fecha[median_index]), "\n",
+  as.character(metadatos$Fecha[median_index]),
+  "(", dia_semana_es(metadatos$Fecha[median_index]), ")\n",
   "Profundidad MBD:",
   round(depths[median_index], 4), "\n"
 )
 
-# Caratteristiche della giornata mediana
+# Características del día mediano
 knitr::kable(
   metadatos[median_index, , drop = FALSE],
+  col.names = c("Fecha", "Estación", "Festivo", "Fin de semana", "Alquileres totales", "Lluvia (mm)"),
   caption = "Características del día correspondiente a la mediana funcional"
 )
 ```
 
 ```{r}
+#| label: fig-media-mediana
 #| fig-width: 11
 #| fig-height: 6.5
 #| fig-dpi: 150
 
-# Valutazione delle curve sulla griglia oraria
 valori_curve <- eval.fd(griglia, curve_fd)
-
-# Media funzionale
 media_funcional <- mean.fd(curve_fd)
 
-# Grafico delle curve giornaliere
 matplot(
   griglia,
   valori_curve,
@@ -870,7 +1033,7 @@ matplot(
 
 axis(1, at = seq(0, 23, by = 3))
 
-# Media funzionale
+# Media funcional
 lines(
   griglia,
   as.vector(eval.fd(griglia, media_funcional)),
@@ -878,10 +1041,11 @@ lines(
   lwd = 3
 )
 
-# Mediana funzionale (giornata più centrale)
+# Mediana funcional (día más central)
+valores_mediana <- as.vector(valori_curve[, median_index])
 lines(
   griglia,
-  valores_mediana <- as.vector(valori_curve[, median_index]),
+  valores_mediana,
   col = "firebrick3",
   lwd = 3
 )
@@ -900,23 +1064,25 @@ legend(
 )
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+La mediana es el jueves 29 de marzo de 2018 (primavera), con 17.450 alquileres, prácticamente la media diaria. A diferencia de la media, es un día laborable real y conserva picos marcados (1.649 frente a 1.478 a las 18:00).
 
-## Boxplot funzionale
+## Boxplot funcional
 
-Il boxplot funzionale estende il boxplot classico usando l'ordinamento dato dalla MBD. La regione centrale è delimitata dal 50% delle curve più profonde, con contorni $M_{\min}(t)$ e $M_{\max}(t)$. Le barriere si ottengono allargando la regione centrale di un fattore $c = 1.5$:
+El boxplot funcional se basa en la ordenación según la MBD: la región central está formada por el 50 % de las curvas más profundas, con contornos $M_{\min}(t)$ y $M_{\max}(t)$, y las vallas se obtienen ampliándola con un factor $c = 1.5$:
 
 $$UL(t) = M_{\max}(t) + c\,(M_{\max}(t) - M_{\min}(t)), \qquad LL(t) = M_{\min}(t) - c\,(M_{\max}(t) - M_{\min}(t)).$$
 
-Una curva è considerata atipica in magnitudine se in almeno un punto del dominio esce dalle barriere.
+Una curva es atípica en magnitud si sale de las vallas en al menos un punto del dominio.
+
 ```{r}
-# Número de curvas
+#| label: boxplot-funcional-calculo
+
 n_curves <- nrow(mat_curve)
 
 # Ordenación según la profundidad MBD
 MBD_order <- order(depths, decreasing = TRUE)
 
-# Selección del 50 % de las curvas más centrales
+# 50 % de las curvas más centrales
 n_central <- ceiling(n_curves * 0.5)
 
 Y_FICR <- mat_curve[
@@ -932,13 +1098,13 @@ C_U <- apply(Y_FICR, 2, max)
 # Amplitud de la región central
 FICR_func <- C_U - C_L
 
-# Límites para detectar valores atípicos
+# Vallas
 c_factor <- 1.5
 
 Fence_L <- C_L - c_factor * FICR_func
 Fence_U <- C_U + c_factor * FICR_func
 
-# Identificación de curvas atípicas
+# Curvas que salen de las vallas en algún punto
 is_outlier <- apply(
   mat_curve,
   1,
@@ -949,24 +1115,24 @@ is_outlier <- apply(
 
 outlier_box <- which(is_outlier)
 
-cat(
-  "Número de curvas atípicas:",
-  length(outlier_box), "\n"
-)
+# Comprobación con la implementación de fdaoutlier (misma MBD y factor 1.5)
+fb_check <- fdaoutlier::functional_boxplot(mat_curve, depth_method = "mbd", emp_factor = 1.5)
+stopifnot(setequal(fb_check$outliers, outlier_box))
 
-cat(
-  "Porcentaje de curvas atípicas:",
-  round(100 * mean(is_outlier), 2), "%\n"
-)
+cat("Número de curvas atípicas:", length(outlier_box), "\n")
+cat("Porcentaje de curvas atípicas:", round(100 * mean(is_outlier), 2), "%\n")
+cat("Puntos de la rejilla con valla inferior negativa:",
+    sum(Fence_L < 0), "de", length(griglia), "\n")
+cat("Margen mínimo entre la valla superior y la curva más alta:",
+    round(min(Fence_U - apply(mat_curve, 2, max))), "bicicletas\n")
 ```
 
-
 ```{r}
+#| label: fig-boxplot-funcional
 #| fig-width: 11
 #| fig-height: 7
 #| fig-dpi: 150
 
-# Preparación de los datos para el gráfico
 data_long <- data.frame(
   t = rep(griglia, times = n_curves),
   y = as.vector(t(mat_curve)),
@@ -974,26 +1140,12 @@ data_long <- data.frame(
   is_outlier = rep(is_outlier, each = length(griglia))
 )
 
-df_central <- data.frame(
-  t = griglia,
-  C_L = C_L,
-  C_U = C_U
-)
+df_central <- data.frame(t = griglia, C_L = C_L, C_U = C_U)
+df_fence <- data.frame(t = griglia, Fence_L = Fence_L, Fence_U = Fence_U)
+df_mediana <- data.frame(t = griglia, y = mat_curve[median_index, ])
 
-df_fence <- data.frame(
-  t = griglia,
-  Fence_L = Fence_L,
-  Fence_U = Fence_U
-)
-
-df_mediana <- data.frame(
-  t = griglia,
-  y = mat_curve[median_index, ]
-)
-
-# Visualización del boxplot funcional
 ggplot() +
-  
+
   # Región delimitada por las vallas
   geom_ribbon(
     data = df_fence,
@@ -1001,7 +1153,7 @@ ggplot() +
     fill = "lightsteelblue2",
     alpha = 0.25
   ) +
-  
+
   # Región central del 50 %
   geom_ribbon(
     data = df_central,
@@ -1009,7 +1161,7 @@ ggplot() +
     fill = "steelblue3",
     alpha = 0.40
   ) +
-  
+
   # Perfiles no atípicos
   geom_line(
     data = subset(data_long, !is_outlier),
@@ -1018,8 +1170,8 @@ ggplot() +
     alpha = 0.12,
     linewidth = 0.35
   ) +
-  
-  # Curvas atípicas
+
+  # Curvas atípicas (si las hay)
   geom_line(
     data = subset(data_long, is_outlier),
     aes(x = t, y = y, group = id,
@@ -1028,7 +1180,7 @@ ggplot() +
     alpha = 0.75,
     linetype = "dashed"
   ) +
-  
+
   # Mediana funcional
   geom_line(
     data = df_mediana,
@@ -1050,7 +1202,7 @@ ggplot() +
   ) +
 
   labs(
-    title = "Boxplot funcional basado en MBD",
+    title = "Boxplot funcional basado en la MBD",
     subtitle = paste(
       "Curvas atípicas detectadas:",
       length(outlier_box),
@@ -1067,27 +1219,24 @@ ggplot() +
     plot.title = element_text(face = "bold", size = 15),
     plot.subtitle = element_text(color = "gray40"),
     panel.grid.minor = element_blank(),
-    panel.grid.major = element_line(
-      color = "gray90",
-      linewidth = 0.3
-    ),
+    panel.grid.major = element_line(color = "gray90", linewidth = 0.3),
     legend.position = "bottom"
   )
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+El boxplot funcional **no detecta ninguna curva atípica**, un resultado que confirma `fdaoutlier::functional_boxplot`. La región central reúne a la vez días de invierno y días de verano y es tan ancha que la valla inferior es negativa en todo el dominio: ninguna curva puede resultar atípica por abajo. Por eso lo complementamos con el MS-Plot.
 
+## Atípicos de forma: MS-Plot
 
-## Outlier di forma: MS-plot
+El MS-Plot detecta también los atípicos de forma. Para cada curva se calcula la atipicidad direccional $O_i(t) = (x_i(t) - m(t)) / \mathrm{MAD}(F_t)$, de la que se obtienen:
 
-Il boxplot funzionale individua soprattutto curve con valori estremi, ma non giornate con un andamento insolito a livelli normali. Per questo si usa il MS-plot di Dai e Genton. Per ogni curva si calcola l'atipicità direzionale puntuale $O_i(t) = (x_i(t) - m(t)) / \mathrm{MAD}(F_t)$, da cui si ottengono:
+- la atipicidad de magnitud $MO_i = \frac{1}{|T|}\int_T O_i(t)\,dt$ (cuánto se sitúa la curva, en promedio, por encima o por debajo de las demás);
+- la atipicidad de forma $VO_i = \frac{1}{|T|}\int_T (O_i(t) - MO_i)^2\,dt$ (cuánto cambia esa posición a lo largo del día).
 
-- l'atipicità di magnitudine $MO_i = \frac{1}{|T|}\int_T O_i(t)\,dt$, cioè quanto la curva è mediamente sopra o sotto le altre;
-- l'atipicità di forma $VO_i = \frac{1}{|T|}\int_T (O_i(t) - MO_i)^2\,dt$, cioè quanto cambia la sua posizione relativa nel corso della giornata;
-
-con la scomposizione $FO_i = MO_i^2 + VO_i$. Le curve vengono rappresentate nel piano $(MO_i, VO_i)$. Sono atipiche quelle la cui distanza di Mahalanobis robusta supera la soglia data dal quantile di una $\chi^2_2$, cioè i punti fuori dall'ellisse di controllo.
+Son atípicas las curvas cuya distancia de Mahalanobis robusta en el plano $(MO_i, VO_i)$ supera el umbral, es decir, las que quedan fuera de la elipse.
 
 ```{r}
+#| label: fig-msplot
 #| fig-width: 11
 #| fig-height: 7
 #| fig-dpi: 150
@@ -1098,62 +1247,94 @@ ms_result <- fdaoutlier::msplot(
   seed = 123,
   plot_title = "Diagrama magnitud-forma (MS-Plot)",
   xlabel = "Atipicidad media (MO)",
-  ylabel = "Variación de atipicidad (VO)",
+  ylabel = "Variabilidad de la atipicidad (VO)",
   title_cex = 1.3,
   show_legend = TRUE
 )
 
-# Extracción de los índices de las curvas atípicas
-if (!is.null(ms_result$outliers)) {
-  outlier_ms <- ms_result$outliers
-} else if (!is.null(ms_result$outliers_index)) {
-  outlier_ms <- ms_result$outliers_index
-} else {
-  stop("No se encontraron índices de outliers en ms_result")
-}
+outlier_ms <- ms_result$outliers
+stopifnot(!is.null(outlier_ms))
 
 cat("Curvas atípicas (MS-Plot):", length(outlier_ms), "\n")
+cat("Porcentaje de curvas atípicas:",
+    round(100 * length(outlier_ms) / nrow(mat_curve), 2), "%\n")
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+El MS-Plot señala 39 días (11,1 %). Se separan de la nube por su $VO$ elevado, no por $MO$: son atípicos de forma.
+
+Caracterizamos los días atípicos con los metadatos y con la lluvia diaria obtenida del fichero original.
 
 ```{r}
-cat(
-  "Porcentaje de curvas atípicas:",
-  round(100 * length(outlier_ms) / nrow(mat_curve), 2),
-  "%\n"
-)
+#| label: tabla-outliers
 
-```
-
-Le giornate individuate dai due metodi vengono caratterizzate con i metadati disponibili (data, giorno della settimana, stagione, festività e noleggi totali), per capire se l'anomalia è dovuta a un livello di utilizzo eccezionale, a una festività che rende un giorno feriale simile a un weekend, o a eventi esterni che interrompono il normale andamento della giornata.
-
-```{r}
-# Índices de las curvas atípicas detectadas por al menos un método
 indices_outlier <- sort(union(outlier_box, outlier_ms))
 
-# Tabla resumen de las jornadas atípicas
 tabla_outliers <- data.frame(
   Indice = indices_outlier,
   Fecha = metadatos$Fecha[indices_outlier],
-  Dia_semana = weekdays(as.Date(metadatos$Fecha[indices_outlier])),
+  Dia_semana = dia_semana_es(metadatos$Fecha[indices_outlier]),
   Temporada = metadatos$Temporada[indices_outlier],
   Festivo = metadatos$Festivo[indices_outlier],
   Total_diario = metadatos$Total_diario[indices_outlier],
+  Lluvia_mm = metadatos$Lluvia_mm[indices_outlier],
+  MO = round(ms_result$mean_outlyingness[indices_outlier], 2),
+  VO = round(ms_result$var_outlyingness[indices_outlier], 2),
   Boxplot_funcional = indices_outlier %in% outlier_box,
   MS_plot = indices_outlier %in% outlier_ms
 )
 
 knitr::kable(
   tabla_outliers,
-  caption = "Jornadas atípicas detectadas por el boxplot funcional y/o el MS-plot"
+  col.names = c("Índice", "Fecha", "Día", "Estación", "Festivo", "Alquileres totales",
+                "Lluvia (mm)", "MO", "VO", "Boxplot funcional", "MS-Plot"),
+  caption = "Días atípicos según el boxplot funcional y/o el MS-Plot"
 )
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+```{r}
+#| label: tabla-outliers-resumen
+
+# Resumen de los días atípicos según el signo de MO
+tipo_ms <- ifelse(ms_result$mean_outlyingness[outlier_ms] < 0,
+                  "MO < 0 (por debajo de la nube)", "MO > 0 (por encima de la nube)")
+resumen_ms <- data.frame(
+  Grupo = c(sort(unique(tipo_ms)), "Días no atípicos"),
+  Jornadas = c(as.vector(table(tipo_ms)), n_curves - length(outlier_ms)),
+  Con_lluvia = c(tapply(metadatos$Lluvia_mm[outlier_ms] > 0, tipo_ms, sum),
+                 sum(metadatos$Lluvia_mm[-outlier_ms] > 0)),
+  Lluvia_media_mm = round(c(tapply(metadatos$Lluvia_mm[outlier_ms], tipo_ms, mean),
+                            mean(metadatos$Lluvia_mm[-outlier_ms])), 1),
+  Total_medio = round(c(tapply(metadatos$Total_diario[outlier_ms], tipo_ms, mean),
+                        mean(metadatos$Total_diario[-outlier_ms]))),
+  Fin_de_semana = c(tapply(metadatos$Fin_de_semana[outlier_ms], tipo_ms, sum),
+                    sum(metadatos$Fin_de_semana[-outlier_ms])),
+  row.names = NULL
+)
+knitr::kable(resumen_ms,
+  col.names = c("Grupo", "Días", "Con lluvia", "Lluvia media (mm)", "Alquileres medios", "Fin de semana"),
+  caption = "Días atípicos del MS-Plot según el signo de MO")
+```
 
 ```{r}
-# Relación entre festivos y outliers detectados por MS-plot
+#| label: valores-outliers
+#| include: false
+
+neg_ms <- outlier_ms[ms_result$mean_outlyingness[outlier_ms] < 0]
+pos_ms <- outlier_ms[ms_result$mean_outlyingness[outlier_ms] >= 0]
+max_vo <- outlier_ms[which.max(ms_result$var_outlyingness[outlier_ms])]
+max_total <- which.max(metadatos$Total_diario)
+```
+
+Aparecen dos grupos:
+
+- **14 con** $MO < 0$: todos con lluvia (35 mm de media frente a 2 mm en el resto de días). La lluvia hunde el uso solo en algunas horas.
+- **25 con** $MO > 0$: días de uso intenso entre abril y octubre, sobre todo en fin de semana, entre ellos el día de máxima demanda (13 de junio de 2018).
+
+El día más atípico por su forma es el festivo del 22 de mayo de 2018 ($VO = 1{,}29$): uso alto hasta las 13:00 y casi nulo a partir de las 15:00, con lluvia durante el día.
+
+```{r}
+#| label: tabla-festivos-ms
+
 tabla_festivos_ms <- table(
   Festivo = metadatos$Festivo,
   Outlier_MS = seq_len(n_curves) %in% outlier_ms
@@ -1161,18 +1342,19 @@ tabla_festivos_ms <- table(
 
 knitr::kable(
   as.data.frame.matrix(tabla_festivos_ms),
-  caption = "Relación entre días festivos y outliers detectados por el MS-plot"
+  col.names = c("No atípico", "Atípico (MS-Plot)"),
+  caption = "Festivos y atípicos detectados por el MS-Plot"
 )
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+Solo 3 de los 17 festivos resultan atípicos: los festivos explican una parte pequeña de los atípicos.
 
 ```{r}
+#| label: fig-perfiles-atipicos-ms
 #| fig-width: 11
 #| fig-height: 6.5
 #| fig-dpi: 150
 
-# Datos en formato largo
 Y_df <- as.data.frame(mat_curve)
 colnames(Y_df) <- griglia
 Y_df$ID <- seq_len(n_curves)
@@ -1210,7 +1392,7 @@ ggplot(Y_long, aes(x = Hora, y = Alquileres, group = ID)) +
     limits = c(0, 23)
   ) +
   labs(
-    title = "Perfiles atípicos detectados mediante MS-Plot",
+    title = "Perfiles atípicos detectados por el MS-Plot",
     subtitle = paste("Número de curvas atípicas:", length(outlier_ms)),
     x = "Hora del día",
     y = "Bicicletas alquiladas"
@@ -1220,41 +1402,50 @@ ggplot(Y_long, aes(x = Hora, y = Alquileres, group = ID)) +
     plot.title = element_text(face = "bold", size = 15),
     plot.subtitle = element_text(color = "gray40"),
     panel.grid.minor = element_blank(),
-    panel.grid.major = element_line(
-      color = "gray90",
-      linewidth = 0.3
-    )
+    panel.grid.major = element_line(color = "gray90", linewidth = 0.3)
   )
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+Las curvas atípicas se mantienen dentro del rango global de los perfiles: por eso el boxplot no las detecta.
 
-# Analisi delle componenti principali funzionali
+# Análisis de componentes principales funcionales
 
-La FPCA estende il PCA classico al caso funzionale. Ogni curva viene approssimata come
+El FPCA aproxima cada curva como
 
 $$x_i(t) \approx \mu(t) + \sum_{k} f_{ik}\,\xi_k(t),$$
 
-dove le funzioni proprie (armonici) $\xi_k(t)$ sono ortonormali e risolvono l'equazione $\int_T C(s, t)\,\xi_k(s)\,ds = \lambda_k\,\xi_k(t)$ per l'operatore di covarianza. Ogni autovalore $\lambda_k$ è la varianza spiegata dal rispettivo armonico. I punteggi $f_{ik} = \int_T (x_i(t) - \mu(t))\,\xi_k(t)\,dt$ indicano quanto ogni giornata presenta la forma di variazione descritta da $\xi_k$. Si calcolano i primi quattro armonici e si valuta la percentuale di variabilità spiegata.
+donde:
+
+- los **armónicos** $\xi_k(t)$ son las autofunciones ortonormales del operador de covarianza visto en el análisis descriptivo. Son las «direcciones» en las que las curvas más se alejan de la media, ordenadas de la más importante a la menos importante;
+- cada **autovalor** $\lambda_k$ es la varianza explicada por la componente $k$;
+- las **puntuaciones** $f_{ik} = \int (x_i(t) - \mu(t))\,\xi_k(t)\,dt$ indican en qué medida y en qué sentido el día $i$ presenta la forma $\xi_k$. Una puntuación positiva suma el armónico a la media; una negativa, lo resta.
+
+Es el equivalente funcional del ACP clásico. En lugar de 24 variables horarias correlacionadas se obtienen unas pocas funciones incorrelacionadas entre sí, y cada día queda resumido por unas pocas puntuaciones en vez de por una curva completa.
 
 ```{r}
-# Análisis de componentes principales funcionales (FPCA)
+#| label: fpca
+
+# FPCA con cuatro armónicos
 pca_bici <- pca.fd(
   fdobj = curve_fd,
   nharm = 4,
   centerfns = TRUE
 )
+
+# FPCA auxiliar con ocho armónicos
+pca_ext <- pca.fd(fdobj = curve_fd, nharm = 8, centerfns = TRUE)
 ```
 
 ```{r}
-# Proporción de varianza explicada
-varianza_explicada <- pca_bici$varprop * 100
+#| label: tabla-varianza-fpca
 
-# Tabla resumen de las componentes principales
+varianza_explicada <- pca_bici$varprop * 100
+var_ext <- pca_ext$varprop * 100
+
 tabla_fpca <- data.frame(
-  Componente = paste0("PC", seq_along(varianza_explicada)),
-  Varianza_explicada = round(varianza_explicada, 2),
-  Varianza_acumulada = round(cumsum(varianza_explicada), 2)
+  Componente = paste0("PC", seq_along(var_ext)),
+  Varianza_explicada = round(var_ext, 2),
+  Varianza_acumulada = round(cumsum(var_ext), 2)
 )
 
 knitr::kable(
@@ -1269,50 +1460,32 @@ knitr::kable(
 )
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+La varianza está muy concentrada. La primera componente explica por sí sola el 82,51 %, lo que concuerda con el fuerte efecto de nivel observado en la covarianza (todas las horas correlacionadas positivamente). Las siguientes explican el 8,66 %, el 4,44 % y el 2,47 %.
 
-## Armonici funzionali
+Nos quedamos con **cuatro componentes**, que en conjunto explican el 98,1 % de la variabilidad. La elección sigue el criterio del «codo»: a partir de la quinta componente cada una añade menos del 1 % (0,79 % la quinta y 0,42 % la sexta), una aportación que no cambia de forma apreciable la forma de las curvas reconstruidas.
 
-Ogni armonico $\xi_k(t)$ descrive una forma di variazione rispetto alla media. Un armonico con segno costante indica una variazione di livello (le giornate sono più alte o più basse in tutte le ore). Un armonico che cambia segno indica un contrasto tra fasce orarie (alcune ore sopra la media e altre sotto nella stessa giornata).
+## Armónicos funcionales
 
-```{r}
-# Función para representar los armónicos de la FPCA
-grafico_armonico <- function(k) {
-  
-  plot(
-    pca_bici$harmonics[k],
-    main = sprintf(
-      "Armónico %d — Varianza explicada: %.2f%%",
-      k, varianza_explicada[k]
-    ),
-    xlab = "Hora del día",
-    ylab = "Valor de la función propia",
-    col = "steelblue4",
-    lwd = 3,
-    xaxt = "n"
-  )
-  
-  axis(1, at = seq(0, 23, by = 3))
-  
-  # Línea de referencia en cero
-  abline(h = 0, col = "gray50", lty = 2, lwd = 1.5)
-}
-```
+Cada gráfico muestra un armónico $\xi_k(t)$ en función de la hora. Para interpretarlos bastan dos reglas:
+
+- un armónico **de signo constante** describe una variación de **nivel**: una puntuación alta eleva la curva a todas las horas;
+- un armónico que **cambia de signo** describe un **contraste** entre franjas horarias: una puntuación alta eleva las horas en las que el armónico es positivo y reduce aquellas en las que es negativo.
+
+El signo global es arbitrario. Si se cambia el signo del armónico y de las puntuaciones a la vez, la reconstrucción no varía; lo único que importa es qué horas tienen el mismo signo y cuáles el contrario.
 
 ```{r}
+#| label: fig-armonicos
 #| fig-width: 12
 #| fig-height: 9
 #| fig-dpi: 150
 
-# Configuración de los cuatro gráficos
 op <- par(
   mfrow = c(2, 2),
   mar = c(4, 4.5, 3, 1.5)
 )
 
-# Representación de los cuatro armónicos
 for (k in 1:4) {
-  
+
   plot(
     pca_bici$harmonics[k],
     main = sprintf(
@@ -1320,74 +1493,62 @@ for (k in 1:4) {
       k, varianza_explicada[k]
     ),
     xlab = "Hora del día",
-    ylab = "Valor de la función propia",
+    ylab = "Valor de la autofunción",
     col = "steelblue4",
     lwd = 2.5,
     xaxt = "n"
   )
-  
+
   axis(1, at = seq(0, 23, by = 3))
-  
-  # Línea de referencia en cero
-  abline(
-    h = 0,
-    col = "gray50",
-    lty = 2,
-    lwd = 1.2
-  )
+
+  abline(h = 0, col = "gray50", lty = 2, lwd = 1.2)
 }
 
-# Restaurar configuración gráfica
 par(op)
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+- **Armónico 1 (82,51 %): nivel.** Es positivo a todas las horas. Es pequeño de madrugada y mayor en las horas punta, con el máximo a las 18:00, de modo que el nivel pesa más donde el uso es mayor. Su puntuación tiene una correlación de 0,995 con el total diario de alquileres: en la práctica, PC1 equivale a «cuántas bicicletas se usaron ese día».
+- **Armónico 2 (8,66 %): horas punta frente a horas centrales.** Es negativo en los dos picos (aproximadamente de 4:15 a 9:30 y a partir de las 17:15, con el mínimo a las 8:00) y positivo entre las 9:30 y las 17:15, con el máximo hacia las 15:00. Contrapone, por tanto, el perfil de **lunes a viernes** (picos marcados) al de **fin de semana** (uso concentrado en el centro del día).
+- **Armónico 3 (4,44 %): mañana frente a tarde-noche.** Es positivo de 5:00 a 17:45, con el máximo a las 8:00, y negativo por la noche y de madrugada, con el mínimo hacia las 20:00–21:00. Describe cómo se reparte el uso entre la primera y la segunda mitad del día.
+- **Armónico 4 (2,47 %): pico de la tarde frente a madrugada y mañana.** Es claramente negativo entre las 14:15 y las 19:15, con el mínimo a las 18:00, y positivo en el resto del día, sobre todo en las primeras horas de la madrugada. Regula la intensidad del pico de la tarde respecto a las demás franjas.
 
-## Interpretazione delle componenti: media ± armonico
+## Interpretación de las componentes: media ± armónico
 
-Per interpretare le componenti in modo più diretto, si rappresenta la media funzionale perturbata da ciascun armonico, $\hat{\mu}(t) \pm \sqrt{\lambda_k}\,\xi_k(t)$. Le curve risultanti mostrano come appare una giornata con punteggio alto (+) o basso (−) sulla componente $k$, nelle stesse unità dei dati.
+Los armónicos son funciones abstractas y normalizadas, así que su escala no está en bicicletas. Para traducirlos a perfiles concretos representamos $\hat{\mu}(t) \pm \sqrt{\lambda_k}\,\xi_k(t)$: la media desplazada una desviación típica en la dirección de la componente $k$. La curva verde (+) muestra un día con puntuación alta en la componente y la roja (−), un día con puntuación baja; todas las demás componentes se mantienen en cero.
 
 ```{r}
+#| label: fig-media-mas-menos-armonico
 #| fig-width: 12
 #| fig-height: 9
 #| fig-dpi: 150
 
-# Griglia di valutazione
 griglia_fpca <- seq(0, 23, length.out = 200)
 
-# Media funzionale
 media_fpca <- as.vector(
   eval.fd(griglia_fpca, pca_bici$meanfd)
 )
 
-# Configurazione grafica
 op <- par(
   mfrow = c(2, 2),
   mar = c(4, 4.5, 3, 1.5)
 )
 
 for (k in 1:4) {
-  
-  # Autovalore della componente k
+
+  # Autovalor de la componente k
   lambda_k <- pca_bici$values[k]
-  
-  # Autofunzione della componente k
+
+  # Autofunción de la componente k
   armonico_k <- as.vector(
     eval.fd(griglia_fpca, pca_bici$harmonics[k])
   )
-  
-  # Media perturbata: mu(t) +/- sqrt(lambda_k) * xi_k(t)
+
+  # Media perturbada: mu(t) +/- sqrt(lambda_k) * xi_k(t)
   curva_positiva <- media_fpca + sqrt(lambda_k) * armonico_k
   curva_negativa <- media_fpca - sqrt(lambda_k) * armonico_k
-  
-  # Limiti verticali
-  limiti_y <- range(
-    media_fpca,
-    curva_positiva,
-    curva_negativa
-  )
-  
-  # Media funzionale
+
+  limiti_y <- range(media_fpca, curva_positiva, curva_negativa)
+
   plot(
     griglia_fpca,
     media_fpca,
@@ -1403,30 +1564,15 @@ for (k in 1:4) {
     ylab = "Bicicletas alquiladas",
     xaxt = "n"
   )
-  
+
   axis(1, at = seq(0, 23, by = 3))
-  
-  # Perturbación positiva
-  lines(
-    griglia_fpca,
-    curva_positiva,
-    col = "darkgreen",
-    lwd = 2,
-    lty = 2
-  )
-  
-  # Perturbación negativa
-  lines(
-    griglia_fpca,
-    curva_negativa,
-    col = "firebrick3",
-    lwd = 2,
-    lty = 2
-  )
-  
+
+  lines(griglia_fpca, curva_positiva, col = "darkgreen", lwd = 2, lty = 2)
+  lines(griglia_fpca, curva_negativa, col = "firebrick3", lwd = 2, lty = 2)
+
   legend(
     "topleft",
-    legend = c("Media", "Media + 1 DE", "Media - 1 DE"),
+    legend = c("Media", "Media + 1 DT", "Media - 1 DT"),
     col = c("steelblue4", "darkgreen", "firebrick3"),
     lty = c(1, 2, 2),
     lwd = c(2.5, 2, 2),
@@ -1438,64 +1584,51 @@ for (k in 1:4) {
 par(op)
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+- **Componente 1.** Las tres curvas tienen la misma forma y solo difieren en la altura. Sin embargo, el desplazamiento depende de la hora: unas 57 bicicletas a las 4:00, 505 a las 8:00 y 925 a las 18:00. Es la variabilidad de nivel que ya mostraba la desviación típica: un día «fuerte» tiene más bicicletas sobre todo en las horas punta.
+- **Componente 2.** Con puntuación alta (+), el pico de las 8:00 se reduce en unas 358 bicicletas y el principio de la tarde aumenta en unas 270 (a las 15:00): la curva pierde la forma bimodal y se parece a la del fin de semana. Con puntuación baja (−) ocurre lo contrario: picos más acentuados y un valle de mediodía más profundo, es decir, un día típico de lunes a viernes.
+- **Componente 3.** Con puntuación alta (+), el uso se desplaza hacia la mañana, con unas 237 bicicletas más a las 8:00 y 176 menos a las 21:00. Con puntuación baja (−), el pico de la mañana se atenúa y el uso se prolonga por la noche.
+- **Componente 4.** El efecto es menor y se concentra en el pico de la tarde: con puntuación alta (+), las 18:00 pierden unas 168 bicicletas, mientras que la madrugada y el final de la mañana ganan algunas decenas. Con puntuación baja (−), el pico de la tarde es más marcado y más «puntiagudo».
 
-## Punteggi delle giornate sulle prime componenti
+Cada componente describe, por tanto, una manera distinta, e independiente de las demás, en que un día puede alejarse de la media.
 
-Ogni giornata è rappresentata dai suoi punteggi sulle prime due componenti. Il colore indica la stagione e il simbolo il tipo di giornata (feriale o weekend), mentre le giornate atipiche individuate dal MS-plot sono evidenziate. Se si formano gruppi distinti in corrispondenza di queste variabili, l'interpretazione degli armonici è confermata.
+## Puntuaciones de los días en las primeras componentes
+
+Cada punto es un día, situado según sus puntuaciones en las dos primeras componentes (que juntas explican el 91,17 % de la variabilidad). El color indica la estación y la forma, el tipo de día; los círculos negros señalan los días atípicos según el MS-Plot. A la vista de los armónicos, cabe esperar que el eje horizontal (PC1) mida el nivel de uso y el vertical (PC2), la forma del perfil.
 
 ```{r}
+#| label: fig-puntuaciones
 #| fig-width: 11
 #| fig-height: 7
 #| fig-dpi: 150
 
-# Puntuaciones de las dos primeras componentes
 scores <- as.data.frame(pca_bici$scores[, 1:2])
 colnames(scores) <- c("PC1", "PC2")
 
-# Clasificación por estación
 scores$Temporada <- factor(
   metadatos$Temporada,
   levels = c("Winter", "Spring", "Summer", "Autumn"),
   labels = c("Invierno", "Primavera", "Verano", "Otoño")
 )
 
-# Clasificación por tipo de día
 scores$Tipo <- factor(
-  ifelse(
-    metadatos$Fin_de_semana,
-    "Fin de semana",
-    "Lunes a viernes"
-  ),
+  ifelse(metadatos$Fin_de_semana, "Fin de semana", "Lunes a viernes"),
   levels = c("Lunes a viernes", "Fin de semana")
 )
 
-# Identificación de outliers mediante MS-Plot
 scores$Outlier <- seq_len(nrow(scores)) %in% outlier_ms
 
-# Gráfico de puntuaciones FPCA
 ggplot(scores, aes(x = PC1, y = PC2)) +
-  
-  # Líneas de referencia
-  geom_hline(
-    yintercept = 0,
-    color = "gray70",
-    linetype = "dashed"
-  ) +
-  geom_vline(
-    xintercept = 0,
-    color = "gray70",
-    linetype = "dashed"
-  ) +
-  
-  # Perfiles diarios
+
+  geom_hline(yintercept = 0, color = "gray70", linetype = "dashed") +
+  geom_vline(xintercept = 0, color = "gray70", linetype = "dashed") +
+
   geom_point(
     aes(color = Temporada, shape = Tipo),
     size = 2.5,
     alpha = 0.8
   ) +
-  
-  # Resaltado de las curvas atípicas
+
+  # Días atípicos
   geom_point(
     data = subset(scores, Outlier),
     shape = 1,
@@ -1503,73 +1636,178 @@ ggplot(scores, aes(x = PC1, y = PC2)) +
     size = 4.5,
     stroke = 1
   ) +
-  
-  # Colores coherentes con los gráficos anteriores
+
+  # Mismos colores que en el gráfico de perfiles por estación
   scale_color_manual(
     values = c(
-      "Invierno" = "deepskyblue3",
-      "Primavera" = "springgreen4",
-      "Verano" = "orange2",
-      "Otoño" = "firebrick3"
+      "Invierno" = unname(paleta_estaciones["Winter"]),
+      "Primavera" = unname(paleta_estaciones["Spring"]),
+      "Verano" = unname(paleta_estaciones["Summer"]),
+      "Otoño" = unname(paleta_estaciones["Autumn"])
     )
   ) +
-  
-  # Símbolos según el tipo de día
+
   scale_shape_manual(
-    values = c(
-      "Lunes a viernes" = 16,
-      "Fin de semana" = 17
-    )
+    values = c("Lunes a viernes" = 16, "Fin de semana" = 17)
   ) +
-  
+
   labs(
-    title = "Puntuaciones de las dos primeras componentes funcionales",
-    subtitle = "Distribución de los perfiles diarios según estación y tipo de día",
+    title = "Puntuaciones en las dos primeras componentes funcionales",
+    subtitle = "Perfiles diarios por estación y tipo de día",
     x = sprintf("PC1 (%.2f%%)", varianza_explicada[1]),
     y = sprintf("PC2 (%.2f%%)", varianza_explicada[2]),
     color = "Estación",
     shape = "Tipo de día",
-    caption = "Círculos negros: perfiles atípicos identificados mediante MS-Plot"
+    caption = "Círculos negros: perfiles atípicos según el MS-Plot"
   ) +
-  
+
   theme_minimal(base_size = 12) +
   theme(
     plot.title = element_text(face = "bold", size = 15),
     plot.subtitle = element_text(color = "gray40"),
     panel.grid.minor = element_blank(),
-    panel.grid.major = element_line(
-      color = "gray90",
-      linewidth = 0.3
-    ),
+    panel.grid.major = element_line(color = "gray90", linewidth = 0.3),
     legend.position = "bottom",
     legend.box = "vertical"
   )
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+El gráfico confirma la interpretación de los armónicos.
 
-## Rotazione varimax
+- **PC1 ordena los días por estación.** Los días de invierno forman un grupo compacto a la izquierda (puntuación media de −2.751). Les siguen la primavera (155), el otoño (1.027) y el verano (1.647), que ocupan la parte derecha. La estación es, por tanto, el factor principal del nivel de uso.
+- **PC2 separa el tipo de día.** El 95 % de los días de fin de semana tiene PC2 positiva (puntuación media de 787), frente a solo el 12 % de los días de lunes a viernes (puntuación media de −317). Los sábados y domingos quedan, por tanto, en la mitad superior del gráfico y los días de lunes a viernes, en la inferior.
+- **En invierno la separación es menor.** Las puntuaciones medias de PC2 son 199 en el fin de semana y −220 de lunes a viernes, frente a 1.093 y −127 en primavera. Con pocos alquileres, también los picos de lunes a viernes son pequeños y las dos formas se parecen.
 
-Gli armonici della FPCA massimizzano la varianza spiegata, ma possono combinare più effetti ed essere difficili da interpretare. La rotazione varimax ruota gli armonici mantenendo la varianza totale spiegata, in modo che ciascuno si concentri su fasce orarie più specifiche.
+Los días atípicos, ninguno de ellos de invierno, se dividen en dos grupos:
+
+- **días de lluvia** ($MO < 0$): tienen PC1 baja (−1.996 de media) aunque caen en primavera, verano u otoño, y se confunden con los días de invierno. La lluvia reduce el nivel igual que lo haría el frío;
+- **días de uso intenso** ($MO > 0$): tienen PC1 y PC2 altas (1.322 y 876 de media) y se sitúan arriba a la derecha. Son sobre todo fines de semana entre la primavera y el otoño, con mucha actividad en el centro del día.
+
+## Reconstrucción de las curvas con 1, 2 y 4 componentes
+
+Para comprobar cuántas componentes hacen falta realmente, reconstruimos cada curva usando solo las $q$ primeras:
+
+$$\hat{x}_i^{(q)}(t) = \hat{\mu}(t) + \sum_{k=1}^{q} f_{ik}\,\xi_k(t).$$
+
+Medimos el error de tres maneras:
+
+- **RMSE respecto a la curva suavizada**, para ver cuánto se aleja la reconstrucción de la curva que el FPCA intenta aproximar;
+- **RMSE respecto a los datos observados**, para compararlo con el error del suavizado (51 bicicletas con las B-splines);
+- **error relativo**, es decir, $\|\hat{x}_i - \hat{x}_i^{(q)}\|^2 / \|\hat{x}_i - \hat{\mu}\|^2$ sumado sobre los días: la parte de la variabilidad en torno a la media que la reconstrucción no consigue captar, que en la práctica equivale a 100 menos la varianza acumulada.
 
 ```{r}
-pca_varimax <- varmx.pca.fd(pca_bici)
+#| label: tabla-reconstruccion
+
+# Curvas suavizadas, media y armónicos en la rejilla fina y en las horas observadas
+X_suav <- eval.fd(griglia, curve_fd)
+mu_g <- as.vector(eval.fd(griglia, pca_bici$meanfd))
+H_g <- eval.fd(griglia, pca_bici$harmonics)
+mu_h_obs <- as.vector(eval.fd(ore, pca_bici$meanfd))
+H_h <- eval.fd(ore, pca_bici$harmonics)
+F_sc <- pca_bici$scores
+
+ricostruisci <- function(q, mu, H) {
+  mu + H[, 1:q, drop = FALSE] %*% t(F_sc[, 1:q, drop = FALSE])
+}
+
+errores_rec <- do.call(rbind, lapply(1:4, function(q) {
+  R_g <- ricostruisci(q, mu_g, H_g)
+  R_h <- ricostruisci(q, mu_h_obs, H_h)
+  rmse_dia <- sqrt(colMeans((R_g - X_suav)^2))
+  data.frame(
+    Componentes = q,
+    RMSE_vs_suavizada = sqrt(mean((R_g - X_suav)^2)),
+    RMSE_mediano_por_dia = median(rmse_dia),
+    RMSE_maximo_por_dia = max(rmse_dia),
+    RMSE_vs_observada = sqrt(mean((R_h - y)^2)),
+    Error_relativo_pct = 100 * sum((R_g - X_suav)^2) / sum((X_suav - mu_g)^2)
+  )
+}))
+
+knitr::kable(
+  errores_rec,
+  digits = 1,
+  col.names = c("Componentes", "RMSE vs curva suavizada", "RMSE mediano por día",
+                "RMSE máximo por día", "RMSE vs datos observados", "Error relativo (%)"),
+  caption = "Error de reconstrucción según el número de componentes"
+)
 ```
 
 ```{r}
+#| label: fig-reconstruccion
+#| fig-width: 12
+#| fig-height: 8
+#| fig-dpi: 150
+
+# Tres días de ejemplo: la mediana funcional, el fin de semana con PC2 máxima
+# y el día peor reconstruido con cuatro componentes
+rmse_q4 <- sqrt(colMeans((ricostruisci(4, mu_g, H_g) - X_suav)^2))
+dias_rec <- c(
+  median_index,
+  weekend[which.max(F_sc[weekend, 2])],
+  which.max(rmse_q4)
+)
+etiquetas_rec <- c("Mediana funcional", "Fin de semana (PC2 máxima)", "Peor reconstruido (4 comp.)")
+colores_q <- c("1" = "#C2410C", "2" = "#7C3AED", "4" = "#15803D")
+
+op <- par(mfrow = c(1, 3), mar = c(4, 4.5, 4, 1))
+for (j in seq_along(dias_rec)) {
+  d <- dias_rec[j]
+  rec <- sapply(c(1, 2, 4), function(q) ricostruisci(q, mu_g, H_g)[, d])
+  plot(
+    ore, y[, d], pch = 16, cex = 0.8, col = "gray35",
+    ylim = range(y[, d], X_suav[, d], rec),
+    xlab = "Hora del día", ylab = "Bicicletas alquiladas", xaxt = "n",
+    main = paste0(etiquetas_rec[j], "\n", metadatos$Fecha[d], " (",
+                  dia_semana_es(metadatos$Fecha[d]), ")")
+  )
+  axis(1, at = seq(0, 23, by = 3))
+  lines(griglia, X_suav[, d], col = "steelblue4", lwd = 2.5)
+  for (m in 1:3) lines(griglia, rec[, m], col = colores_q[m], lwd = 1.8, lty = m + 1)
+  if (j == 1) legend(
+    "topleft", bty = "n", cex = 0.85,
+    legend = c("Observado", "Curva suavizada", "1 componente", "2 componentes", "4 componentes"),
+    col = c("gray35", "steelblue4", colores_q), pch = c(16, NA, NA, NA, NA),
+    lty = c(NA, 1, 2, 3, 4), lwd = c(NA, 2.5, 1.8, 1.8, 1.8)
+  )
+}
+par(op)
+```
+
+Los tres paneles muestran tres días elegidos para ilustrar casos distintos: la mediana funcional (jueves 29 de marzo de 2018), el fin de semana con mayor PC2 (domingo 13 de mayo de 2018) y el día peor reconstruido con cuatro componentes (martes 22 de mayo de 2018, festivo).
+
+- **Con una componente** solo se reconstruye el nivel: cada día es la media «escalada» hacia arriba o hacia abajo. El error relativo es del 17,6 % y el RMSE respecto a los datos, de 233 bicicletas. El fallo se ve claramente en el domingo, al que la reconstrucción le impone un pico matinal propio de un día laborable que en realidad no existe.
+- **Con dos componentes** ya se distinguen los días de lunes a viernes y el fin de semana: el domingo pierde el pico de las 8:00 y gana el máximo de la tarde. El error relativo se reduce a la mitad (8,9 %).
+- **Con cuatro componentes** el error relativo baja al 2 % y el RMSE respecto a los datos, a 97 bicicletas, menos del doble del error del suavizado (51). El RMSE mediano por día es de solo 42 bicicletas, así que para un día típico la reconstrucción prácticamente se superpone a la curva suavizada.
+
+El error restante se concentra en unos pocos días de forma inusual. El peor es el 22 de mayo de 2018, uno de los días atípicos del MS-Plot (uso alto hasta las 13:00 y casi nulo a partir de las 15:00 por la lluvia). De los diez días peor reconstruidos, seis son atípicos del MS-Plot. Es un resultado coherente: las componentes describen las formas recurrentes, y un día atípico es, por definición, uno que no sigue ninguna de ellas.
+
+## Rotación varimax
+
+Los armónicos sin rotar son óptimos para explicar la varianza, pero su interpretación puede resultar incómoda. El primero mezcla todas las horas, y los demás son contrastes en los que cada franja horaria aparece en varias componentes. La **rotación varimax** sustituye los cuatro armónicos por otros cuatro que generan el mismo subespacio, es decir, con la misma varianza total y las mismas curvas reconstruidas. Pero los elige de modo que cada uno sea grande en pocas horas y cercano a cero en las demás, es decir, que se concentre en una **franja horaria**.
+
+```{r}
+#| label: varimax
+
+pca_varimax <- varmx.pca.fd(pca_bici)
+
+# La rotación conserva la varianza total del subespacio
+stopifnot(abs(sum(pca_varimax$varprop) - sum(pca_bici$varprop)) < 1e-3)
+```
+
+```{r}
+#| label: fig-varimax
 #| fig-width: 12
 #| fig-height: 9
 #| fig-dpi: 150
 
-# Configuración gráfica
 op <- par(
   mfrow = c(2, 2),
   mar = c(4, 4.5, 3, 1.5)
 )
 
-# Representación de los cuatro armónicos rotados
 for (k in 1:4) {
-  
+
   plot(
     pca_varimax$harmonics[k],
     main = sprintf(
@@ -1577,26 +1815,93 @@ for (k in 1:4) {
       k, pca_varimax$varprop[k] * 100
     ),
     xlab = "Hora del día",
-    ylab = "Valor de la función propia",
+    ylab = "Valor de la autofunción",
     col = "steelblue4",
     lwd = 2.5,
     xaxt = "n"
   )
-  
+
   axis(1, at = seq(0, 23, by = 3))
-  
-  abline(
-    h = 0,
-    col = "gray50",
-    lty = 2,
-    lwd = 1.2
-  )
+
+  abline(h = 0, col = "gray50", lty = 2, lwd = 1.2)
 }
 
-# Restaurar configuración original
 par(op)
 ```
 
-\<\<\<INSERIRE INTERPRETAZIONE \>\>\>
+```{r}
+#| label: tabla-varimax-grupos
 
-# Conclusioni
+media_vmx <- aggregate(
+  pca_varimax$scores,
+  by = list(Estacion = scores$Temporada, Tipo = scores$Tipo),
+  FUN = mean
+)
+names(media_vmx)[3:6] <- paste0("RC", 1:4)
+media_vmx[, 3:6] <- round(media_vmx[, 3:6])
+knitr::kable(media_vmx,
+  col.names = c("Estación", "Tipo de día", paste0("RC", 1:4)),
+  caption = "Puntuación media de las componentes rotadas por estación y tipo de día")
+```
+
+La varianza total no cambia (98,07 %), pero se reparte de forma mucho más equilibrada: 41,11 %, 25,79 %, 15,00 % y 16,17 %, frente a 82,51 %, 8,66 %, 4,44 % y 2,47 % antes de la rotación. Ya no existe una componente de «nivel» separada: el nivel se reparte entre las franjas horarias. Cada armónico rotado corresponde a una franja:
+
+- **RC1: noche y madrugada** (aproximadamente de 19:00 a 2:00, con el máximo a las 20:00–21:00);
+- **RC2: horas centrales** (aproximadamente de 10:00 a 17:00, con el máximo a las 14:00);
+- **RC3: pico de la mañana** (aproximadamente de 6:00 a 9:00, con el máximo a las 8:00);
+- **RC4: pico de la tarde** (aproximadamente de 15:00 a 19:00, con el mínimo a las 18:00). Tiene signo negativo, de modo que una puntuación **alta** en RC4 indica un pico de la tarde **débil**.
+
+La tabla de puntuaciones medias permite leer cada grupo de días franja a franja:
+
+- **Mañana (RC3)**: es positiva de lunes a viernes en primavera, verano y otoño (hasta 903 en verano) y negativa en todos los fines de semana. El pico de las 8:00 es el rasgo distintivo de los días laborables.
+- **Horas centrales (RC2)**: es más alta en fin de semana que de lunes a viernes dentro de la misma estación; por ejemplo, 1.222 frente a 567 en otoño. El fin de semana desplaza el uso hacia el centro del día.
+- **Noche y madrugada (RC1)**: los valores más altos se dan en verano (1.560 de lunes a viernes y 1.367 en fin de semana), cuando las noches cálidas prolongan el uso de la bicicleta.
+- **Pico de la tarde (RC4)**: el pico más marcado (puntuaciones más negativas) aparece de lunes a viernes en verano y otoño (−647 y −615); el más débil, en invierno (962 y 1.197).
+- **Invierno**: tiene puntuaciones bajas en RC1, RC2 y RC3 y altas en RC4, es decir, poco uso en **todas** las franjas horarias, tanto de lunes a viernes como en fin de semana.
+
+Las dos soluciones son complementarias. La no rotada separa con claridad **nivel** y **forma** y cuantifica el peso de cada aspecto; la rotada es más inmediata de leer, porque cada componente responde a la pregunta «¿cuánto se usó la bicicleta en esta franja horaria?».
+
+# Conclusiones
+
+## Datos y construcción de las curvas
+
+- Cada uno de los 352 días con servicio completo se ha tratado como una curva construida a partir de 24 observaciones horarias.
+- Excluir los días de cierre evita confundir la interrupción del servicio con ausencia de demanda.
+
+## Suavizado
+
+- Las B-splines cúbicas penalizadas ($K = 21$, $\lambda \approx 0{,}032$) se han elegido mediante GCV.
+- Frente a Fourier, la ventaja en GCV es pequeña, pero Fourier comete errores mucho mayores a las horas 0 y 23 porque impone la periodicidad.
+- El nivel de suavizado es estable, aunque el valor exacto de $K$ no lo sea.
+
+## Patrones de uso
+
+- El perfil típico es **bimodal de lunes a viernes**, con picos a las 8:00 y a las 18:00, y **unimodal en fin de semana**, con un máximo amplio por la tarde.
+- Gran parte de la variabilidad es de **nivel**: la desviación típica es aproximadamente proporcional a la media y todas las horas están correlacionadas positivamente.
+- El nivel depende sobre todo de la **estación**: en invierno el uso es mucho menor.
+- Las derivadas sitúan los cambios más rápidos de lunes a viernes hacia las 6:30, las 9:00, las 17:00 y las 19:00; en fin de semana las variaciones son mucho más graduales.
+- La mediana funcional (un jueves de primavera) representa la forma de un día típico mejor que la media.
+
+## Curvas atípicas
+
+- El **boxplot funcional** global no detecta ninguna curva: la mezcla de estaciones hace que la banda central sea demasiado ancha.
+- El **MS-Plot** detecta 39 días con forma atípica: por un lado, días de lluvia, con caídas bruscas en algunas horas; por otro, días de demanda muy alta entre la primavera y el otoño.
+- Los festivos explican pocos atípicos.
+- Con datos tan heterogéneos en nivel, los métodos basados en la forma resultan más útiles que los basados en la magnitud.
+
+## Componentes principales
+
+- Cuatro componentes explican el 98,1 % de la variabilidad.
+- **PC1** es el nivel de uso (estación), **PC2** el tipo de día, y **PC3** y **PC4** el reparto entre mañana, tarde y noche.
+- Con cuatro componentes las curvas se reconstruyen con un error del mismo orden que el del suavizado: bastan cuatro números para describir un día.
+- Los días peor reconstruidos coinciden con los atípicos del MS-Plot.
+- La rotación varimax conserva la varianza y asocia cada componente a una franja horaria, lo que hace la interpretación más inmediata.
+
+## Limitaciones y posibles ampliaciones
+
+- El análisis es **descriptivo**: no observa el motivo de los desplazamientos ni mide el efecto causal de la meteorología.
+- Solo se dispone de **un año** de datos.
+- El suavizado no obliga a que las curvas sean positivas, y las derivadas en los extremos del dominio son poco fiables.
+- La proporción de atípicos del MS-Plot depende del umbral.
+- Repetir el análisis **por estación o por tipo de día**, o en **escala logarítmica**, haría aditivo el efecto de nivel y más sensibles los métodos globales.
+- Introducir la meteorología como covariable (por ejemplo, con una regresión funcional) permitiría cuantificar el efecto de la lluvia y de la temperatura.

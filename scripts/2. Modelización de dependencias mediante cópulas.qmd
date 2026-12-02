@@ -32,7 +32,7 @@ El archivo limpio facilitado contiene 1.359 observaciones; se han comprobado sus
 Se cargan una sola vez las bibliotecas y se define una función gráfica compartida para evitar repetir el mismo código en las cuatro marginales.
 
 | Biblioteca | Función en este trabajo |
-|:-----------------------------------|:-----------------------------------|
+|:---|:---|
 | `copula` | Transformación a pseudo-observaciones y ajuste de cópulas multivariantes gaussianas y t. |
 | `VineCopula` | Selección, estimación, diagnóstico y simulación de cópulas R-Vine / C-Vine. |
 | `fitdistrplus` | Ajuste paramétrico por máxima verosimilitud, AIC/BIC y gráficos de diagnóstico. |
@@ -417,7 +417,7 @@ En la ejecución, ambas optimizaciones convergen. La log-pseudoverosimilitud pas
 El algoritmo secuencial selecciona los enlaces de los árboles principalmente mediante $|\tau|$ de Kendall (`treecrit = "tau"`) y la familia de cada enlace según BIC (`selectioncrit = "BIC"`). Se limitan las familias base a códigos `1:6` (Gaussiana, Student-t, Clayton, Gumbel, Frank y Joe); sus rotaciones permiten representar determinados signos de dependencia. Esta es una **restricción metodológica deliberada**, no una exploración de todas las familias posibles.
 
 | Código | Familia | Razón para incluirla |
-|:----------------------:|:-----------------------|:-----------------------|
+|:--:|:---|:---|
 | 1 | Gaussiana | Asociación de ambos signos, simétrica y sin dependencia asintótica de cola. |
 | 2 | Student-t | Asociación de ambos signos y dependencia de extremos; dos parámetros. |
 | 3 | Clayton | Permite mayor dependencia en la cola inferior. |
