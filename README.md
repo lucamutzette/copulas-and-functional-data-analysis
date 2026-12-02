@@ -97,7 +97,7 @@ git clone https://github.com/lucamutzette/progetto-multivariata.git
 cd progetto-multivariata
 ```
 
-También se puede descargar el repositorio como ZIP desde GitHub y descomprimirlo. El repositorio es privado y requiere permisos de acceso.
+También se puede descargar el repositorio como ZIP desde GitHub y descomprimirlo. Si el repositorio es privado, se requieren permisos de acceso.
 
 ### 2. Restaurar el entorno de R
 
@@ -132,3 +132,11 @@ El análisis de cópulas incluye contrastes bootstrap con 1.000 réplicas y comp
 - **Seoul Bike Sharing Demand:** [UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/560/seoul+bike+sharing+demand).
 - **Material docente:** temas de la asignatura sobre cópulas y análisis de datos funcionales, utilizados como referencia metodológica.
 
+## Derechos de autor, licencias y citación
+
+- **Trabajo original:** © 2026 Luca Mutzette, Marco Sotgiu y Michele Sciarra. Todos los derechos reservados. Véase [LICENSE](LICENSE).
+- **Datos originales y adaptaciones identificadas:** CC BY 4.0. Véanse las atribuciones y las modificaciones en [data/LICENSE.md](data/LICENSE.md).
+- **Componentes de terceros:** conservan sus propias licencias. Véase [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **Citación académica:** Mutzette, L., Sotgiu, M. y Sciarra, M. (2026). *Modelización de datos multidimensionales* [Proyecto académico]. GitHub. https://github.com/lucamutzette/progetto-multivariata. Los metadatos de citación están disponibles en [CITATION.cff](CITATION.cff).
+
+La disponibilidad pública del repositorio no implica una licencia de código abierto para el trabajo original de sus autores.
