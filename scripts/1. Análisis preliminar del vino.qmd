@@ -43,7 +43,7 @@ ruta_datos <- file.path(raiz, "data", "winequality-red.csv")
 ruta_limpia <- file.path(raiz, "data", "winequality-red-clean.csv")
 if (!file.exists(ruta_datos)) stop("No se encuentra data/winequality-red.csv")
 # Carpeta donde se guardarán los gráficos
-ruta_figuras <- file.path(raiz, "reports", "figuras_analisis_preliminar")
+ruta_figuras <- file.path(raiz, "reports", "figures", "caso1_preliminar")
 dir.create(ruta_figuras, recursive = TRUE, showWarnings = FALSE)
 
 azul <- "steelblue4"

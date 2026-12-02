@@ -44,7 +44,7 @@ El siguiente bloque establece las rutas y crea una carpeta específica para los 
 # Rutas relativas al proyecto y carpeta de gráficos.
 raiz <- if (file.exists("../data/SeoulBikeData.csv")) ".." else "."
 ruta_datos <- file.path(raiz, "data", "SeoulBikeData.csv")
-ruta_figuras <- file.path(raiz, "reports", "figuras_analisis_preliminar_seoul")
+ruta_figuras <- file.path(raiz, "reports", "figures", "caso2_preliminar")
 if (!file.exists(ruta_datos)) stop("No se encuentra data/SeoulBikeData.csv")
 dir.create(ruta_figuras, recursive = TRUE, showWarnings = FALSE)
 
