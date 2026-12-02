@@ -75,8 +75,15 @@ knitr::opts_chunk$set(
 )
 options(OutDec = ",")
 
-curvas <- read.csv("../data/seoul_curvas_352x24.csv", check.names = FALSE)
-metadatos <- read.csv("../data/seoul_metadatos_352.csv", check.names = FALSE)
+curvas <- read.csv(
+  file.path(raiz, "data", "seoul_curvas_352x24.csv"),
+  check.names = FALSE
+)
+
+metadatos <- read.csv(
+  file.path(raiz, "data", "seoul_metadatos_352.csv"),
+  check.names = FALSE
+)
 
 ore <- 0:23
 columnas_horas <- sprintf("h%02d", ore)
@@ -565,9 +572,9 @@ En estos dos días ambas bases reproducen una estructura horaria parecida. Las d
 
 ## Elección de la base
 
-La comparación numérica favorece a las **B-splines**, que tienen la GCV media más baja. La elección tiene además una justificación teórica: las B-splines tienen **soporte local** y no obligan a la curva diaria a repetirse periódicamente. Fourier describe bien los fenómenos cíclicos, pero la periodicidad de 24 horas es una hipótesis adicional que aquí no hace falta, y el error mucho mayor a las horas 0 y 23 muestra que tiene un coste real precisamente en los extremos del día.
+La comparación numérica favorece a las B-splines, que presentan la menor GCV media. Esta elección también tiene una justificación teórica: las B-splines tienen soporte local y permiten representar variaciones en determinadas franjas horarias sin imponer periodicidad. El mayor error de Fourier en las horas 0 y 23 es compatible con la restricción de periodicidad, aunque no permite atribuir exclusivamente a esta restricción las diferencias observadas.
 
-El suavizado no obliga a que las curvas sean positivas: algunos valores nocturnos resultan ligeramente negativos (mínimo −23,3), un efecto despreciable a esta escala.
+El procedimiento de suavizado no impone restricciones de no negatividad. Por ello, algunos valores estimados durante la noche son negativos, con un mínimo de −23,3 bicicletas en la ejecución analizada. Estos valores no tienen una interpretación física y constituyen una limitación del ajuste. Se mantienen las curvas estimadas sin aplicar correcciones posteriores.
 
 Esto no significa que Fourier sea inadecuada: la diferencia de GCV es pequeña y las dos bases producen perfiles parecidos. Elegimos las B-splines para los análisis siguientes, teniendo presente que la elección depende del criterio y de las rejillas exploradas.
 
@@ -614,7 +621,11 @@ dia_semana_es <- function(fechas) dias_es[as.integer(format(as.Date(fechas), "%u
 estacion_es <- c(Winter = "invierno", Spring = "primavera", Summer = "verano", Autumn = "otoño")
 
 # Lluvia diaria (mm) a partir del fichero original, para caracterizar los días atípicos
-bike_orig <- read.csv("../data/SeoulBikeData.csv", check.names = FALSE, fileEncoding = "latin1")
+bike_orig <- read.csv(
+  file.path(raiz, "data", "SeoulBikeData.csv"),
+  check.names = FALSE,
+  fileEncoding = "latin1"
+)
 col_lluvia <- grep("Rainfall", names(bike_orig), value = TRUE)
 lluvia_diaria <- tapply(bike_orig[[col_lluvia]], as.Date(bike_orig$Date, "%d/%m/%Y"), sum)
 metadatos$Lluvia_mm <- as.numeric(lluvia_diaria[as.character(as.Date(metadatos$Fecha))])
@@ -836,7 +847,7 @@ dimnames(cor_horas) <- list(paste0(horas_rep, "h"), paste0(horas_rep, "h"))
 knitr::kable(cor_horas, caption = "Correlación funcional entre horas representativas")
 ```
 
-**Covarianza.** La covarianza es **positiva en todo el dominio**: no hay parejas de horas que se muevan en sentidos opuestos. Un día que está por encima de la media en una hora tiende a estarlo en todas las demás, la misma conclusión que se obtenía con el coeficiente de variación: existe un fuerte **efecto de nivel** común a todo el día. La covarianza es máxima en el bloque 17:00–21:00, alrededor de la diagonal a las 18:00, porque es ahí donde la varianza es más alta.
+**Covarianza.** En la rejilla evaluada, la covarianza funcional es positiva para todas las parejas de horas. Esto indica una tendencia general a que los niveles de uso de distintas horas varíen en el mismo sentido, aunque no implica que todos los días presenten este comportamiento. El patrón es compatible con un efecto de nivel común. La covarianza alcanza sus valores más elevados alrededor de las 18:00, donde también se observa la mayor variabilidad.
 
 **Correlación.** La tabla muestra una estructura más fina, con bloques de horas próximas muy correlacionadas entre sí:
 
@@ -849,7 +860,7 @@ La hora más interesante son las 8:00:
 - está **poco correlacionada** con la madrugada (8h–4h: 0,35) y con el principio de la tarde (8h–15h: 0,42);
 - está **muy correlacionada** con el pico de la tarde (8h–18h: 0,78).
 
-Por tanto, los días con un pico matinal fuerte tienen también un pico vespertino fuerte, es decir, son días de lunes a viernes con desplazamientos al trabajo. En cambio, un principio de tarde con mucha actividad no implica una mañana concurrida, porque es lo típico del fin de semana. La variabilidad entre días tiene, pues, dos fuentes: un **nivel** común a todas las horas y un **tipo de día** que desplaza el uso de las horas punta al centro del día. Las componentes principales funcionales recuperarán estas dos fuentes.
+La elevada correlación entre las 8:00 y las 18:00 indica que los niveles de uso en ambas horas tienden a aumentar conjuntamente. Este patrón es compatible con los perfiles observados de lunes a viernes. En cambio, la menor correlación entre las 8:00 y las 15:00 sugiere que las horas centrales pueden seguir una dinámica diferente. Estos resultados apuntan a dos posibles fuentes de variabilidad: el nivel general de uso y las diferencias de forma entre tipos de día.
 
 ## Derivada funcional
 
@@ -1108,7 +1119,7 @@ El boxplot funcional se basa en la ordenación según la MBD: la región central
 
 $$UL(t) = M_{\max}(t) + c\,(M_{\max}(t) - M_{\min}(t)), \qquad LL(t) = M_{\min}(t) - c\,(M_{\max}(t) - M_{\min}(t)).$$
 
-Una curva es atípica en magnitud si sale de las vallas en al menos un punto del dominio.
+Una curva se clasifica como atípica según el boxplot funcional si presenta al menos un valor fuera de las vallas. Este procedimiento es especialmente útil para detectar desviaciones importantes respecto a la envolvente central, aunque puede no identificar determinados perfiles atípicos de forma.
 
 ```{r}
 #| label: boxplot-funcional-calculo
@@ -1260,8 +1271,7 @@ ggplot() +
   )
 ```
 
-El boxplot funcional **no detecta ninguna curva atípica**, un resultado que confirma `fdaoutlier::functional_boxplot`. La región central reúne a la vez días de invierno y días de verano y es tan ancha que la valla inferior es negativa en todo el dominio: ninguna curva puede resultar atípica por abajo. Por eso lo complementamos con el MS-Plot.
-
+El boxplot funcional no detecta ninguna curva atípica, resultado que coincide con la implementación de fdaoutlier. La región central es amplia debido a la heterogeneidad de los perfiles, y la valla inferior presenta valores negativos. Esto limita la capacidad del método para detectar perfiles de demanda reducida. Por ello, complementamos el análisis con el MS-Plot, que permite examinar también las diferencias de forma.
 ## Atípicos de forma: MS-Plot
 
 El MS-Plot detecta también los atípicos de forma. Para cada curva se calcula la atipicidad direccional $O_i(t) = (x_i(t) - m(t)) / \mathrm{MAD}(F_t)$, de la que se obtienen:
@@ -1288,7 +1298,7 @@ ms_result <- fdaoutlier::msplot(
   show_legend = TRUE
 )
 
-outlier_ms <- ms_result$outliers
+outlier_ms <- ms_result$outliers_index
 stopifnot(!is.null(outlier_ms))
 
 cat("Curvas atípicas (MS-Plot):", length(outlier_ms), "\n")
@@ -1363,8 +1373,8 @@ max_total <- which.max(metadatos$Total_diario)
 
 Aparecen dos grupos:
 
-- **14 con** $MO < 0$: todos con lluvia (35 mm de media frente a 2 mm en el resto de días). La lluvia hunde el uso solo en algunas horas.
-- **25 con** $MO > 0$: días de uso intenso entre abril y octubre, sobre todo en fin de semana, entre ellos el día de máxima demanda (13 de junio de 2018).
+- **14 días con** $MO < 0$: todos presentan precipitaciones, con una media de 35 mm. Sus perfiles muestran reducciones importantes de los alquileres en determinadas franjas horarias. Esta coincidencia sugiere una asociación entre las precipitaciones y la forma de los perfiles, aunque no permite establecer una relación causal.
+- **25 días con** $MO > 0$: corresponden a jornadas de uso intenso entre abril y octubre, especialmente durante los fines de semana. Entre ellas se encuentra el día de máxima demanda, el 13 de junio de 2018.
 
 El día más atípico por su forma es el festivo del 22 de mayo de 2018 ($VO = 1{,}29$): uso alto hasta las 13:00 y casi nulo a partir de las 15:00, con lluvia durante el día.
 
@@ -1625,7 +1635,7 @@ par(op)
 - **Componente 3.** Con puntuación alta (+), el uso se desplaza hacia la mañana, con unas 237 bicicletas más a las 8:00 y 176 menos a las 21:00. Con puntuación baja (−), el pico de la mañana se atenúa y el uso se prolonga por la noche.
 - **Componente 4.** El efecto es menor y se concentra en el pico de la tarde: con puntuación alta (+), las 18:00 pierden unas 168 bicicletas, mientras que la madrugada y el final de la mañana ganan algunas decenas. Con puntuación baja (−), el pico de la tarde es más marcado y más «puntiagudo».
 
-Cada componente describe, por tanto, una manera distinta, e independiente de las demás, en que un día puede alejarse de la media.
+Cada componente describe una forma distinta de variación respecto a la media funcional. Las puntuaciones de las componentes principales son incorrelacionadas, lo que no implica necesariamente que sean estadísticamente independientes.
 
 ## Puntuaciones de los días en las primeras componentes
 
@@ -1720,47 +1730,46 @@ Los días atípicos, ninguno de ellos de invierno, se dividen en dos grupos:
 - **días de uso intenso** ($MO > 0$): tienen PC1 y PC2 altas (1.322 y 876 de media) y se sitúan arriba a la derecha. Son sobre todo fines de semana entre la primavera y el otoño, con mucha actividad en el centro del día.
 
 
-# Conclusiones
+# Conclusiones y limitaciones
 
-## Datos y construcción de las curvas
+El análisis funcional de los alquileres de bicicletas en Seúl ha permitido estudiar conjuntamente los perfiles horarios de 352 jornadas con servicio completamente operativo.
 
-- Cada uno de los 352 días con servicio completo se ha tratado como una curva construida a partir de 24 observaciones horarias.
-- Excluir los días de cierre evita confundir la interrupción del servicio con ausencia de demanda.
+## Representación funcional
 
-## Suavizado
+Las B-splines cúbicas penalizadas, con 21 funciones base y un parámetro de suavizado de aproximadamente 0,032, se han seleccionado mediante el criterio de validación cruzada generalizada (GCV).
 
-- Las B-splines cúbicas penalizadas ($K = 21$, $\lambda \approx 0{,}032$) se han elegido mediante GCV.
-- Frente a Fourier, la ventaja en GCV es pequeña, pero Fourier comete errores mucho mayores a las horas 0 y 23 porque impone la periodicidad.
-- El nivel de suavizado es estable, aunque el valor exacto de $K$ no lo sea.
+Aunque ambas familias de bases proporcionan aproximaciones similares, las B-splines presentan una menor GCV media y un menor error de ajuste en los extremos del intervalo observado, sin imponer periodicidad.
 
-## Patrones de uso
+## Patrones de movilidad
 
-- El perfil típico es **bimodal de lunes a viernes**, con picos a las 8:00 y a las 18:00, y **unimodal en fin de semana**, con un máximo amplio por la tarde.
-- Gran parte de la variabilidad es de **nivel**: la desviación típica es aproximadamente proporcional a la media y todas las horas están correlacionadas positivamente.
-- El nivel depende sobre todo de la **estación**: en invierno el uso es mucho menor.
-- Las derivadas sitúan los cambios más rápidos de lunes a viernes hacia las 6:30, las 9:00, las 17:00 y las 19:00; en fin de semana las variaciones son mucho más graduales.
-- La mediana funcional (un jueves de primavera) representa la forma de un día típico mejor que la media.
+El análisis descriptivo funcional identifica perfiles diferenciados según el tipo de día. De lunes a viernes se observan dos picos de demanda, aproximadamente a las 8:00 y a las 18:00, mientras que los fines de semana presentan un máximo más amplio durante la tarde.
 
-## Curvas atípicas
+También se identifican diferencias estacionales importantes, con niveles de utilización considerablemente inferiores durante el invierno.
 
-- El **boxplot funcional** global no detecta ninguna curva: la mezcla de estaciones hace que la banda central sea demasiado ancha.
-- El **MS-Plot** detecta 39 días con forma atípica: por un lado, días de lluvia, con caídas bruscas en algunas horas; por otro, días de demanda muy alta entre la primavera y el otoño.
-- Los festivos explican pocos atípicos.
-- Con datos tan heterogéneos en nivel, los métodos basados en la forma resultan más útiles que los basados en la magnitud.
+La variabilidad funcional y la covarianza muestran un importante efecto de nivel, acompañado de diferencias en la distribución de los alquileres a lo largo del día.
 
-## Componentes principales
+## Detección de curvas atípicas
 
-- Cuatro componentes explican el 98,1 % de la variabilidad.
-- **PC1** es el nivel de uso (estación), **PC2** el tipo de día, y **PC3** y **PC4** el reparto entre mañana, tarde y noche.
-- Con cuatro componentes las curvas se reconstruyen con un error del mismo orden que el del suavizado: bastan cuatro números para describir un día.
-- Los días peor reconstruidos coinciden con los atípicos del MS-Plot.
-- La rotación varimax conserva la varianza y asocia cada componente a una franja horaria, lo que hace la interpretación más inmediata.
+El boxplot funcional no identifica curvas atípicas, mientras que el MS-Plot detecta 39 jornadas, aproximadamente el 11,1 % de la muestra.
 
-## Limitaciones y posibles ampliaciones
+Estos resultados muestran la utilidad de complementar los métodos de detección de valores atípicos, especialmente cuando existen diferencias relevantes en la forma de los perfiles.
 
-- El análisis es **descriptivo**: no observa el motivo de los desplazamientos ni mide el efecto causal de la meteorología.
-- Solo se dispone de **un año** de datos.
-- El suavizado no obliga a que las curvas sean positivas, y las derivadas en los extremos del dominio son poco fiables.
-- La proporción de atípicos del MS-Plot depende del umbral.
-- Repetir el análisis **por estación o por tipo de día**, o en **escala logarítmica**, haría aditivo el efecto de nivel y más sensibles los métodos globales.
-- Introducir la meteorología como covariable (por ejemplo, con una regresión funcional) permitiría cuantificar el efecto de la lluvia y de la temperatura.
+## Componentes principales funcionales
+
+Las cuatro primeras componentes explican aproximadamente el 98,1 % de la variabilidad total.
+
+La primera componente representa principalmente el nivel general de utilización, mientras que la segunda distingue los perfiles con picos marcados de aquellos con una mayor concentración de alquileres en las horas centrales del día.
+
+La tercera y la cuarta componente describen diferencias adicionales en la distribución de los alquileres entre distintas franjas horarias.
+
+El FPCA permite, por tanto, resumir la estructura de variabilidad de las curvas mediante un número reducido de componentes interpretables.
+
+## Limitaciones
+
+El estudio tiene carácter descriptivo y se limita a un año de observaciones y a jornadas con servicio completamente operativo.
+
+El suavizado no garantiza la no negatividad de las curvas estimadas y las derivadas pueden resultar menos fiables en los extremos del intervalo.
+
+Asimismo, la detección de perfiles atípicos depende del método y del umbral utilizados. Las posibles asociaciones con la meteorología y el calendario no deben interpretarse como relaciones causales.
+
+En conjunto, el análisis funcional proporciona una representación interpretable de los patrones de movilidad y de sus principales fuentes de variabilidad.

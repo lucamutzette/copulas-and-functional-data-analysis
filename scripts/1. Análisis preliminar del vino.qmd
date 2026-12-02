@@ -29,7 +29,11 @@ Este documento prepara el conjunto de datos **Wine Quality — vino tinto** para
 
 Se conserva el archivo original sin alteraciones. La deduplicación se aplica a **las 12 columnas originales**, incluida `quality`, *antes* de extraer las cuatro variables del modelo. Este análisis no estima todavía distribuciones marginales ni cópulas: son tareas posteriores del Caso 1.
 
-Fuente: [UCI Machine Learning Repository — Wine Quality](https://archive.ics.uci.edu/dataset/186/wine+quality). Las conclusiones se refieren a asociaciones descriptivas, no a relaciones causales.
+El conjunto de datos Wine Quality fue publicado por Cortez et al. (2009) y está disponible en el UCI Machine Learning Repository. En este trabajo se utiliza exclusivamente el conjunto de vino tinto portugués Vinho Verde, formado por 1.599 observaciones, once características fisicoquímicas obtenidas mediante pruebas objetivas y una puntuación de calidad sensorial, correspondiente a la mediana de al menos tres evaluaciones realizadas por expertos.
+
+El objetivo no es predecir la calidad del vino, sino estudiar la dependencia entre sus propiedades fisicoquímicas. Las asociaciones observadas no deben interpretarse como relaciones causales.
+
+Fuente: [UCI Wine Quality](https://archive.ics.uci.edu/dataset/186/wine+quality). Cortez et al. (2009), Modeling wine preferences by data mining from physicochemical properties, Decision Support Systems, 47(4), 547–553. [DOI](https://doi.org/10.1016/j.dss.2009.05.016).
 
 En el bloque de configuración se establecen las rutas de los archivos, los colores y las etiquetas que se reutilizan a lo largo del documento. También se define una función para representar matrices de Kendall con una escala común, de modo que los gráficos sean comparables. Esta configuración se ejecuta una sola vez y no genera resultados visibles, porque únicamente prepara los objetos necesarios para los análisis siguientes.
 
@@ -114,7 +118,7 @@ knitr::kable(data.frame(
 
 El conjunto original tiene **`1599` observaciones** y **`240` filas duplicadas adicionales**. Tras eliminarlas, el conjunto de análisis contiene **`1359` observaciones**. No se detectaron valores ausentes.
 
-**Justificación de la deduplicación.** Se ha decidido eliminar los registros idénticos en las doce columnas, siguiendo el criterio de depuración adoptado para el proyecto. Una coincidencia completa en tantas mediciones hace razonable considerar que esas filas no aportan perfiles distintos; sin embargo, el archivo no incluye un identificador único del vino que permita demostrar que corresponden a la misma muestra física. Por ello, esta limpieza es una decisión metodológica y no una certeza sobre el origen de cada registro. Para comprobar sus consecuencias, más adelante se comparan las asociaciones y las distribuciones empíricas antes y después de la eliminación. Las conclusiones de la modelización se basarán en la muestra depurada, pero esta limitación debe quedar documentada.
+**Justificación de la deduplicación.** Se ha decidido eliminar los registros idénticos en las doce columnas, siguiendo el criterio de depuración adoptado para el proyecto. Una coincidencia completa en tantas mediciones hace razonable considerar que esas filas no aportan perfiles distintos; sin embargo, el archivo no incluye un identificador único del vino que permita demostrar que corresponden a la misma muestra física. Por ello, esta limpieza es una decisión metodológica y no una certeza sobre el origen de cada registro. Para comprobar las consecuencias de esta decisión, más adelante se comparan los coeficientes de concordancia de Kendall antes y después de la eliminación de los registros duplicados.
 
 ## Exportación y verificación del CSV limpio
 
@@ -129,6 +133,7 @@ cat("CSV limpio disponible en:", ruta_limpia, "\n")
 ```
 
 La deduplicación **no elimina necesariamente los empates (*ties*) de una variable individual**: varias observaciones pueden seguir teniendo, por ejemplo, el mismo `pH` debido al redondeo de las mediciones.
+Al considerar únicamente las cuatro variables finalmente seleccionadas, se obtienen 1.348 perfiles distintos entre las 1.359 observaciones. Los once registros adicionales que coinciden en esas cuatro variables se conservan, porque presentan diferencias en otras características fisicoquímicas. Por tanto, no son duplicados completos del conjunto original.
 
 # Análisis exploratorio del conjunto limpio
 
@@ -161,7 +166,9 @@ knitr::include_graphics(file.path(ruta_figuras, "01_distribuciones.png"))
 
 Los histogramas ayudan a identificar asimetrías, concentraciones y diferencias de escala. La elección de distribuciones marginales paramétricas se realizará en el Caso 1, con criterios de comparación y comprobaciones de ajuste apropiadas.
 
-**Interpretación exploratoria de los histogramas.** Las variables presentan distribuciones distintas. Algunas muestran una asimetría positiva, con una concentración de valores relativamente bajos y una prolongación hacia valores mayores; otras parecen aproximadamente unimodales y más simétricas. También pueden observarse mediciones alejadas del centro y acumulaciones producidas por el redondeo. No obstante, la inspección visual por sí sola no permite afirmar que una variable sea normal ni demostrar la existencia de colas pesadas. Estas observaciones sirven para proponer familias candidatas que posteriormente se compararán mediante estimación, criterios de información y gráficos diagnósticos.
+**Interpretación exploratoria de los histogramas.** Las variables presentan formas y escalas diferentes. Entre las cuatro variables seleccionadas, el alcohol y la acidez fija muestran una asimetría hacia la derecha, mientras que la densidad y el pH presentan distribuciones aproximadamente unimodales y más simétricas. También se observan concentraciones de valores asociadas a la precisión de las mediciones.
+
+Estas características orientan la elección posterior de las distribuciones marginales candidatas, aunque la inspección visual no permite determinar por sí sola cuál es la distribución más adecuada.
 
 # Dependencia y sensibilidad a los duplicados
 

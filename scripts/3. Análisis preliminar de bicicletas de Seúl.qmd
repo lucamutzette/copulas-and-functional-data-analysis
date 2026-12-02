@@ -33,6 +33,8 @@ El objetivo del **Caso 2** es estudiar la variación de la demanda a lo largo de
 
 En este documento se pretende: (i) comprobar la integridad del archivo original; (ii) justificar la selección de días con servicio disponible durante las 24 horas; (iii) construir una matriz de curvas diarias y sus metadatos; (iv) analizar descriptivamente los perfiles horarios y sus diferencias por tipo de día y temporada; y (v) exportar los datos necesarios para la modelización funcional posterior.
 
+En este estudio, el término demanda se utiliza en un sentido descriptivo para referirse al número de alquileres efectivamente registrados. El conjunto de datos no permite observar la demanda potencial no satisfecha, por lo que las conclusiones se refieren al uso observado del servicio.
+
 # Configuración del análisis
 
 El siguiente bloque establece las rutas y crea una carpeta específica para los gráficos. Se utiliza una configuración común para mantener dimensiones, colores y nombres de archivos consistentes. El bloque no genera resultados visibles: únicamente prepara los objetos que emplearán las secciones posteriores.
@@ -319,8 +321,14 @@ knitr::kable(data.frame(
 #| fig-cap: "Comparación de los perfiles horarios medios de alquileres por temporada."
 
 # Comparar cuatro perfiles calculados sobre los mismos intervalos horarios.
-colores_temporadas <- c(azul, verde, naranja, "orchid4")
-png(file.path(ruta_figuras, "04_estaciones.png"),
+paleta_estaciones <- c(
+  Winter = "#3B82F6",
+  Spring = "#16A34A",
+  Summer = "#D97706",
+  Autumn = "#DC2626"
+)
+
+colores_temporadas <- unname(paleta_estaciones[temporadas])png(file.path(ruta_figuras, "04_estaciones.png"),
     width = 12, height = 7, units = "in", res = 150)
 matplot(horas, perfil_temporada, type = "l", lty = 1, lwd = 3,
         col = colores_temporadas, xlab = "Hora del día",

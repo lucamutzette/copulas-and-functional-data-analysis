@@ -6,7 +6,7 @@
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
-<meta name="author" content="Luca Mutzette · Michele Sciarra · Marco Sotgiu">
+<meta name="author" content="Luca Mutzette - Michele Sciarra - Marco Sotgiu">
 
 <title>Análisis preliminar — Wine Quality (vino tinto)</title>
 <style>
@@ -2252,7 +2252,7 @@ vertical-align: -.125em;
     <div>
     <div class="quarto-title-meta-heading">Autor/a</div>
     <div class="quarto-title-meta-contents">
-             <p>Luca Mutzette · Michele Sciarra · Marco Sotgiu </p>
+             <p>Luca Mutzette - Michele Sciarra - Marco Sotgiu </p>
           </div>
   </div>
     
@@ -2275,7 +2275,9 @@ vertical-align: -.125em;
 <h1 data-number="1"><span class="header-section-number">1</span> Objetivo y criterios del análisis</h1>
 <p>Este documento prepara el conjunto de datos <strong>Wine Quality — vino tinto</strong> para el análisis de dependencia mediante cópulas del Caso 1. Los objetivos son: (i) revisar la calidad de los datos; (ii) <strong>eliminar los registros completamente duplicados</strong>; (iii) estudiar las asociaciones entre las variables fisicoquímicas; y (iv) justificar la selección de cuatro variables.</p>
 <p>Se conserva el archivo original sin alteraciones. La deduplicación se aplica a <strong>las 12 columnas originales</strong>, incluida <code>quality</code>, <em>antes</em> de extraer las cuatro variables del modelo. Este análisis no estima todavía distribuciones marginales ni cópulas: son tareas posteriores del Caso 1.</p>
-<p>Fuente: <a href="https://archive.ics.uci.edu/dataset/186/wine+quality">UCI Machine Learning Repository — Wine Quality</a>. Las conclusiones se refieren a asociaciones descriptivas, no a relaciones causales.</p>
+<p>El conjunto de datos Wine Quality fue publicado por Cortez et al. (2009) y está disponible en el UCI Machine Learning Repository. En este trabajo se utiliza exclusivamente el conjunto de vino tinto portugués Vinho Verde, formado por 1.599 observaciones, once características fisicoquímicas obtenidas mediante pruebas objetivas y una puntuación de calidad sensorial, correspondiente a la mediana de al menos tres evaluaciones realizadas por expertos.</p>
+<p>El objetivo no es predecir la calidad del vino, sino estudiar la dependencia entre sus propiedades fisicoquímicas. Las asociaciones observadas no deben interpretarse como relaciones causales.</p>
+<p>Fuente: <a href="https://archive.ics.uci.edu/dataset/186/wine+quality">UCI Wine Quality</a>. Cortez et al. (2009), Modeling wine preferences by data mining from physicochemical properties, Decision Support Systems, 47(4), 547–553. <a href="https://doi.org/10.1016/j.dss.2009.05.016">DOI</a>.</p>
 <p>En el bloque de configuración se establecen las rutas de los archivos, los colores y las etiquetas que se reutilizan a lo largo del documento. También se define una función para representar matrices de Kendall con una escala común, de modo que los gráficos sean comparables. Esta configuración se ejecuta una sola vez y no genera resultados visibles, porque únicamente prepara los objetos necesarios para los análisis siguientes.</p>
 </section>
 <section id="carga-y-preparación-de-los-datos" class="level1" data-number="2">
@@ -2471,7 +2473,7 @@ vertical-align: -.125em;
 </div>
 </div>
 <p>El conjunto original tiene <strong><code>1599</code> observaciones</strong> y <strong><code>240</code> filas duplicadas adicionales</strong>. Tras eliminarlas, el conjunto de análisis contiene <strong><code>1359</code> observaciones</strong>. No se detectaron valores ausentes.</p>
-<p><strong>Justificación de la deduplicación.</strong> Se ha decidido eliminar los registros idénticos en las doce columnas, siguiendo el criterio de depuración adoptado para el proyecto. Una coincidencia completa en tantas mediciones hace razonable considerar que esas filas no aportan perfiles distintos; sin embargo, el archivo no incluye un identificador único del vino que permita demostrar que corresponden a la misma muestra física. Por ello, esta limpieza es una decisión metodológica y no una certeza sobre el origen de cada registro. Para comprobar sus consecuencias, más adelante se comparan las asociaciones y las distribuciones empíricas antes y después de la eliminación. Las conclusiones de la modelización se basarán en la muestra depurada, pero esta limitación debe quedar documentada.</p>
+<p><strong>Justificación de la deduplicación.</strong> Se ha decidido eliminar los registros idénticos en las doce columnas, siguiendo el criterio de depuración adoptado para el proyecto. Una coincidencia completa en tantas mediciones hace razonable considerar que esas filas no aportan perfiles distintos; sin embargo, el archivo no incluye un identificador único del vino que permita demostrar que corresponden a la misma muestra física. Por ello, esta limpieza es una decisión metodológica y no una certeza sobre el origen de cada registro. Para comprobar las consecuencias de esta decisión, más adelante se comparan los coeficientes de concordancia de Kendall antes y después de la eliminación de los registros duplicados.</p>
 </section>
 <section id="exportación-y-verificación-del-csv-limpio" class="level2" data-number="2.3">
 <h2 data-number="2.3" class="anchored" data-anchor-id="exportación-y-verificación-del-csv-limpio"><span class="header-section-number">2.3</span> Exportación y verificación del CSV limpio</h2>
@@ -2485,7 +2487,7 @@ vertical-align: -.125em;
 <pre><code>CSV limpio disponible en: ../data/winequality-red-clean.csv </code></pre>
 </div>
 </div>
-<p>La deduplicación <strong>no elimina necesariamente los empates (<em>ties</em>) de una variable individual</strong>: varias observaciones pueden seguir teniendo, por ejemplo, el mismo <code>pH</code> debido al redondeo de las mediciones.</p>
+<p>La deduplicación <strong>no elimina necesariamente los empates (<em>ties</em>) de una variable individual</strong>: varias observaciones pueden seguir teniendo, por ejemplo, el mismo <code>pH</code> debido al redondeo de las mediciones. Al considerar únicamente las cuatro variables finalmente seleccionadas, se obtienen 1.348 perfiles distintos entre las 1.359 observaciones. Los once registros adicionales que coinciden en esas cuatro variables se conservan, porque presentan diferencias en otras características fisicoquímicas. Por tanto, no son duplicados completos del conjunto original.</p>
 </section>
 </section>
 <section id="análisis-exploratorio-del-conjunto-limpio" class="level1" data-number="3">
@@ -2527,7 +2529,8 @@ Figura 1: Distribuciones de las 11 variables fisicoquímicas y la calidad en el
 </div>
 </div>
 <p>Los histogramas ayudan a identificar asimetrías, concentraciones y diferencias de escala. La elección de distribuciones marginales paramétricas se realizará en el Caso 1, con criterios de comparación y comprobaciones de ajuste apropiadas.</p>
-<p><strong>Interpretación exploratoria de los histogramas.</strong> Las variables presentan distribuciones distintas. Algunas muestran una asimetría positiva, con una concentración de valores relativamente bajos y una prolongación hacia valores mayores; otras parecen aproximadamente unimodales y más simétricas. También pueden observarse mediciones alejadas del centro y acumulaciones producidas por el redondeo. No obstante, la inspección visual por sí sola no permite afirmar que una variable sea normal ni demostrar la existencia de colas pesadas. Estas observaciones sirven para proponer familias candidatas que posteriormente se compararán mediante estimación, criterios de información y gráficos diagnósticos.</p>
+<p><strong>Interpretación exploratoria de los histogramas.</strong> Las variables presentan formas y escalas diferentes. Entre las cuatro variables seleccionadas, el alcohol y la acidez fija muestran una asimetría hacia la derecha, mientras que la densidad y el pH presentan distribuciones aproximadamente unimodales y más simétricas. También se observan concentraciones de valores asociadas a la precisión de las mediciones.</p>
+<p>Estas características orientan la elección posterior de las distribuciones marginales candidatas, aunque la inspección visual no permite determinar por sí sola cuál es la distribución más adecuada.</p>
 </section>
 </section>
 <section id="dependencia-y-sensibilidad-a-los-duplicados" class="level1" data-number="4">

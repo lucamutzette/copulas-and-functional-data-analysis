@@ -32,7 +32,7 @@ El archivo limpio facilitado contiene 1.359 observaciones; se han comprobado sus
 Se cargan una sola vez las bibliotecas y se define una función gráfica compartida para evitar repetir el mismo código en las cuatro marginales.
 
 | Biblioteca | Función en este trabajo |
-|:---|:---|
+|:-----------------------------------|:-----------------------------------|
 | `copula` | Transformación a pseudo-observaciones y ajuste de cópulas multivariantes gaussianas y t. |
 | `VineCopula` | Selección, estimación, diagnóstico y simulación de cópulas R-Vine / C-Vine. |
 | `fitdistrplus` | Ajuste paramétrico por máxima verosimilitud, AIC/BIC y gráficos de diagnóstico. |
@@ -331,6 +331,10 @@ Una cópula vine construye la dependencia multivariante a partir de **cópulas b
 
 Las cópulas **gaussiana** y **t de Student multivariantes** se ajustan como modelos de referencia. Después se comparan una **R-Vine** de estructura flexible y una **C-Vine** con estructura jerárquica centrada en variables raíz.
 
+Las cópulas elípticas se utilizan como modelos de referencia porque permiten representar asociaciones positivas y negativas entre las cuatro variables. En las estructuras vine se consideran seis familias bivariantes de base —Gaussiana, Student-t, Clayton, Gumbel, Frank y Joe— y las rotaciones correspondientes, lo que permite representar diferentes patrones de dependencia.
+
+La comparación se restringe a este conjunto de familias, sin pretender identificar el mejor modelo entre todas las cópulas posibles.
+
 ## Estudio bivariante: acidez fija y pH
 
 La pareja acidez–pH tiene tau de Kendall `r round(tau_obs["acidez", "ph"], 3)`, la mayor en valor absoluto de las seis parejas. Se estudia por su clara asociación negativa, antes de construir las vines. En la escala de pseudo-observaciones, 69 vinos (5,08 % de la muestra) tienen acidez en el decil inferior y pH en el decil superior (rangos normalizados $u\leq 0,1$ y $v\geq 0,9$); 67 vinos (4,93 %) se sitúan en la esquina opuesta. No hay observaciones en las dos esquinas de extremos del mismo signo con esos umbrales. Esta concentración en esquinas opuestas motiva comparar familias capaces de representar dependencia negativa. La proximidad entre 69 y 67 no demuestra simetría de colas, y estos recuentos a umbrales finitos tampoco demuestran dependencia asintótica de cola. La Gaussiana admite ambos signos y no tiene dependencia asintótica de cola; la t de Student permite asociación de ambos signos y dependencia de extremos, con un parámetro adicional; Frank también admite ambos signos sin dependencia asintótica de cola, pero con una forma diferente de la gaussiana. Clayton, Gumbel y Joe en su versión básica positiva no son adecuadas para una asociación negativa; las rotaciones permiten representar la concentración en esquinas opuestas. Por ello, además de los tres ajustes explícitos, se realiza la selección automática con las seis familias base y sus rotaciones, siguiendo el Tema 2 y la opción de rotación ya utilizada en las vines del proyecto.
@@ -417,7 +421,7 @@ En la ejecución, ambas optimizaciones convergen. La log-pseudoverosimilitud pas
 El algoritmo secuencial selecciona los enlaces de los árboles principalmente mediante $|\tau|$ de Kendall (`treecrit = "tau"`) y la familia de cada enlace según BIC (`selectioncrit = "BIC"`). Se limitan las familias base a códigos `1:6` (Gaussiana, Student-t, Clayton, Gumbel, Frank y Joe); sus rotaciones permiten representar determinados signos de dependencia. Esta es una **restricción metodológica deliberada**, no una exploración de todas las familias posibles.
 
 | Código | Familia | Razón para incluirla |
-|:--:|:---|:---|
+|:----------------------:|:-----------------------|:-----------------------|
 | 1 | Gaussiana | Asociación de ambos signos, simétrica y sin dependencia asintótica de cola. |
 | 2 | Student-t | Asociación de ambos signos y dependencia de extremos; dos parámetros. |
 | 3 | Clayton | Permite mayor dependencia en la cola inferior. |
@@ -1136,11 +1140,26 @@ verificacion_bic <- data.frame(
   Mejor_BIC = c(tabla_alc$Distribucion[1], tabla_den$Distribucion[1],
                  tabla_aci$Distribucion[1], tabla_ph$Distribucion[1])
 )
+
+
+# Comprobar la selección según BIC y la convergencia.
+stopifnot(
+  all(verificacion_bic$Mejor_BIC ==
+      c("Lognormal", "Logistica",
+        "Gamma_generalizada", "Logistica")),
+  all(c(
+    fit_lnorm_alc$convergence,
+    fit_logis_den$convergence,
+    fit_ggamma_aci$convergence,
+    fit_logis_ph$convergence
+  ) == 0)
+)
 ```
 
 **Precaución de inferencia:** los p-valores del chi-cuadrado son sensibles al agrupamiento de los datos y se interpretan con cautela ante medidas redondeadas y muchos empates. No se exige que todas las marginales tengan p\>0,05, pero sí se informa cuando el modelo elegido es rechazado.
 
 El control interno de coherencia confirma que las cuatro familias operativas coinciden con el menor BIC de su respectiva comparación; todos los ajustes seleccionados presentan código de convergencia 0. Se conservan las familias y parámetros estimados. El chi-cuadrado no rechaza la Logística del pH, pero rechaza Lognormal del alcohol, Logística de la densidad y Gamma generalizada de acidez. Por tanto, la validación favorable de la cópula no implica validación de la distribución conjunta en unidades originales.
+
 
 # Simulación conjunta del modelo ajustado
 
@@ -1249,7 +1268,7 @@ knitr::kable(tabla_tau_sim, digits = 3,
              caption = "Concordancia observada frente a simulada")
 ```
 
-La diferencia de la tabla es tau simulada menos observada. `r if (all(tabla_tau_sim$Observado * tabla_tau_sim$Simulado > 0)) "Las seis asociaciones conservan su signo." else "Al menos una asociación cambia de signo o es nula."` La discrepancia absoluta máxima es `r round(max(abs(tabla_tau_sim$Diferencia)), 3)`, en **`r tabla_tau_sim$Pareja[which.max(abs(tabla_tau_sim$Diferencia))]`**. En particular, alcohol–densidad apenas cambia, mientras que acidez–pH se atenúa ligeramente. La comparación es descriptiva: la variabilidad Monte Carlo, los empates y el ajuste marginal también influyen en las diferencias observadas.
+La diferencia de la tabla es tau simulada menos observada. `r if (all(tabla_tau_sim$Observado * tabla_tau_sim$Simulado > 0)) "Las seis asociaciones conservan su signo." else "Al menos una asociación cambia de signo o es nula."` La discrepancia absoluta máxima es `r round(max(abs(tabla_tau_sim$Diferencia)), 3)`, en **`r tabla_tau_sim$Pareja[which.max(abs(tabla_tau_sim$Diferencia))]`**. En particular, alcohol–densidad apenas cambia, mientras que acidez–pH se atenúa ligeramente. La comparación es descriptiva: la variabilidad Monte Carlo, los empates presentes en los datos observados y las limitaciones del modelo de dependencia pueden influir en las diferencias observadas. Las transformaciones marginales estrictamente crecientes conservan la tau de Kendall de la muestra simulada, aunque el ajuste de las marginales sí condiciona los valores obtenidos en la escala original.
 
 ```{r}
 #| label: fig-comparacion-densidad-acidez
@@ -1394,35 +1413,4 @@ La simulación conjunta presenta una diferencia absoluta máxima de `r round(max
 
 Las principales limitaciones son los empates derivados de la precisión de las mediciones, las restricciones en las familias candidatas, la selección secuencial de la vine y el supuesto de simplificación, la evaluación sobre la misma muestra y las discrepancias marginales. Las cópulas vine ofrecen una herramienta flexible para describir la dependencia entre las propiedades fisicoquímicas del vino, aunque los resultados deben interpretarse teniendo en cuenta estas limitaciones.
 
-# Referencias metodológicas y documentación
 
-## Material docente de la asignatura
-
-(6609) *Modelización de Datos Multidimensionales y Funcionales*. Guiones de prácticas y apuntes facilitados en la asignatura:
-
-- Tema 1 (s. f.). *Introducción a la modelización multivariante mediante cópulas*. Teorema de Sklar, concordancia, familias bivariantes e interpretación del cuadrado unidad.
-- Tema 2 (28 de julio de 2026). *Inferencia sobre cópulas*. Pseudo-observaciones, máxima pseudoverosimilitud, AIC/BIC, contraste ECP/CvM (incluida la conversión con `C2RVine`), recomendación de aumentar el número de réplicas y variar semillas, y simulación mediante cuantiles.
-- Tema 3 (I) (s. f.). *Modelización multivariante para dimensión mayor o igual que 3 (I)*. Modelos elípticos, estructuras vine y simulación.
-- Tema 3 (II) (s. f.). *Modelización multivariante para dimensión mayor o igual que 3 (II)*. Algoritmo de selección secuencial de Dißmann y selección de estructuras y familias.
-
-## Referencias citadas en los guiones
-
-- Dißmann, Brechmann, Czado y Kurowicka (2013). Algoritmo de selección secuencial de R-vines (referencia identificada en el Tema 3 II).
-- Genest y Favre (2007). Referencia de fundamentos e inferencia citada en el Tema 1.
-- Joe (2014). Referencia de fundamentos citada en el Tema 1.
-- Nelsen (2006). Referencia de fundamentos citada en el Tema 1.
-- Sklar (1959). Referencia al teorema de Sklar citada en el Tema 1.
-
-Los nombres y años anteriores se transcriben de los guiones y de sus claves bibliográficas. El Tema 1 remite a `referencias_copulas.bib`, cuyo contenido no figura en el material facilitado; por ello no se añaden títulos, revistas, DOI ni otros datos no disponibles. Estas referencias se citan a través del material docente, no como fuentes originales consultadas directamente.
-
-## Fuente de datos y documentación ya indicada en el proyecto
-
-- Cortez, P., Cerdeira, A., Almeida, F., Matos, T. y Reis, J. (2009). *Modeling wine preferences by data mining from physicochemical properties*. Decision Support Systems, 47, 547–553. Conjunto de datos [UCI Wine Quality](https://archive.ics.uci.edu/dataset/186/wine+quality). Referencia conservada del proyecto original.
-- [`copula`](https://cran.r-project.org/package=copula). Pseudo-observaciones y cópulas multivariantes.
-- [`VineCopula`](https://tnagler.github.io/VineCopula/). Selección, ajuste, GOF y simulación de cópulas vine.
-- [`fitdistrplus`](https://cran.r-project.org/package=fitdistrplus). Inferencia paramétrica y gráficos.
-- [`flexsurv`](https://cran.r-project.org/package=flexsurv). Gamma generalizada en parametrización de Prentice.
-- [`fGarch`](https://cran.r-project.org/package=fGarch). Distribución t de Student estandarizada.
-- [`sn`](https://cran.r-project.org/package=sn). Distribución Skew-normal.
-
-Los enlaces de documentación se conservan como identificación de las herramientas utilizadas; los procedimientos añadidos se basan en los guiones facilitados.
