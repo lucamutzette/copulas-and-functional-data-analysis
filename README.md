@@ -51,6 +51,15 @@ Los documentos se presentan en el orden recomendado de lectura y ejecución.
 
 Los informes HTML incluyen las tablas y figuras de los análisis y contienen sus recursos incorporados. Para visualizarlos correctamente, descargarlos y abrirlos con un navegador web local; no es necesario instalar R para consultar los resultados ya generados.
 
+## Presentación oral
+
+La presentación resume los dos casos de estudio, la metodología empleada, los resultados y las conclusiones principales.
+
+- [Presentación en HTML — archivo de inicio](Modelizaci%C3%B3n%20de%20datos%20multidimensionales%20%28escaleta%29/index.html)
+- [Presentación en PowerPoint (.pptx)](Modelizaci%C3%B3n%20de%20datos%20multidimensionales%20%28escaleta%29.pptx)
+
+Para consultar la versión HTML, descargar o clonar el repositorio completo y abrir `index.html` dentro de la carpeta `Modelización de datos multidimensionales (escaleta)/` con un navegador. Es necesario conservar la carpeta `assets/` junto al archivo HTML. GitHub muestra el código fuente del HTML, no la presentación interactiva directamente.
+
 ## Estructura del repositorio
 
 ```text
@@ -69,6 +78,10 @@ copulas-and-functional-data-analysis/
 │       ├── caso1/
 │       ├── caso2_preliminar/
 │       └── caso2/
+├── Modelización de datos multidimensionales (escaleta)/  # Presentación HTML
+│   ├── index.html
+│   └── assets/                 # Recursos de la presentación
+├── Modelización de datos multidimensionales (escaleta).pptx  # Presentación PowerPoint
 ├── renv/                       # Configuración de dependencias
 ├── renv.lock                   # Versiones de los paquetes de R
 ├── .Rprofile
