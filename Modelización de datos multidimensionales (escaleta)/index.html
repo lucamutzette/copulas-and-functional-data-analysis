@@ -1,1 +1,116 @@
-<!doctype html><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Keynote</title><meta name="viewport" content="initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,width=device-width"/><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/></head><body id="body" bgcolor="black"><div id="stageArea"><div id="stage" class="stage"></div><div id="hyperlinkPlane" class="stage"></div></div><div id="slideshowNavigator"></div><div id="slideNumberControl"></div><div id="slideNumberDisplay"></div><div id="helpPlacard"></div><div id="waitingIndicator"><div id="waitingSpinner"></div></div><script src="assets/player/main.js"></script></body></html>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cópulas vine y análisis de datos funcionales · Presentación HD</title>
+<style>
+:root{color-scheme:dark;font:14px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#101115;color:#eef0f3}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh}
+#viewer{height:100vh;height:100dvh;display:flex;flex-direction:column;background:#101115;overflow:hidden}
+#stage{flex:1;min-height:0;min-width:0;position:relative;display:grid;place-items:center;overflow:hidden;padding:0}
+canvas{display:block;max-width:100%;max-height:100%;object-fit:contain;background:#fff}
+#status{position:absolute;inset:auto 16px 16px;margin:auto;width:fit-content;max-width:calc(100% - 32px);padding:10px 16px;background:#202229ed;color:#f5f5f5;border-radius:8px;z-index:2;text-align:center}
+#status[hidden]{display:none}
+footer{flex:none;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;padding:8px 12px max(8px,env(safe-area-inset-bottom));background:#191b20;border-top:1px solid #30323a}
+button,a.control,select{border:1px solid #444750;color:#eef0f3;background:#252830;font:inherit;border-radius:7px;min-height:36px;padding:7px 12px;text-decoration:none;cursor:pointer}
+button:hover,a.control:hover,select:hover{background:#363943}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible,a:focus-visible,select:focus-visible{outline:2px solid #91b6ff;outline-offset:2px}
+#count{min-width:52px;text-align:center;font-variant-numeric:tabular-nums}
+#quality{font-size:12px;color:#a6afbd;font-variant-numeric:tabular-nums}
+#stage:fullscreen{background:#000}
+#viewer:fullscreen footer{background:#191b20}
+@media(max-width:600px){footer{gap:5px;padding:6px}button,a.control,select{padding:7px 8px}#quality{display:none}}
+</style>
+</head>
+<body>
+<main id="viewer">
+  <section id="stage" aria-label="Diapositiva actual" aria-busy="true">
+    <canvas id="canvas" role="img" aria-label="Diapositiva"></canvas>
+    <div id="status" role="status">Cargando presentación HD…</div>
+  </section>
+  <footer aria-label="Controles de la presentación">
+    <button id="prev" title="Flecha izquierda" aria-label="Anterior">←</button>
+    <select id="jump" aria-label="Ir a diapositiva"></select>
+    <span id="count" aria-live="polite"></span>
+    <button id="next" title="Flecha derecha" aria-label="Siguiente">→</button>
+    <button id="full" title="F" aria-label="Pantalla completa">⛶ Pantalla completa</button>
+    <a id="pdf" class="control" href="#" target="_blank" rel="noopener">PDF</a>
+    <a class="control" href="keynote.html">Keynote original</a>
+    <span id="quality"></span>
+  </footer>
+</main>
+<noscript>Activa JavaScript o abre <a href="keynote.html">la presentación original</a>.</noscript>
+<script type="module">
+const ids = ["FCEF7134-7D87-4292-89F8-227306917A77","F70E6CF5-332F-40CC-852F-CDC2236E333F","661BA873-7A5D-4048-AC8C-ACD4BD360F74","F43D0794-9781-4ACF-B9BC-F0C0AB4B2B57","814753D5-C4D0-42C2-BF65-E2BAAFD526DE","9BADD5CE-44A1-49D7-9946-B90D56093290","28F6D06F-354D-442F-9116-E3836DC66A5E","81033C08-EE72-43B3-A37A-8BC128DEA283","4EEB6820-C8AA-42D4-A11B-F4F243A409F1","A752AC89-AF22-44D0-8DB8-585BA838067C","2391A88C-587B-419B-A233-D613AE278F02","6A077E82-9120-4975-AEE1-35638EE922A2","3B00976D-FC33-48E5-8983-F1FD773AF425","22E45D4C-A00A-4D0A-BF7D-340005E9BD25","C9D440E0-50A1-4653-A1B7-FF26DFD47E2F","2043727D-ACAC-4F7D-9A7B-7F3BEDBF7685","932561A7-D3B6-4EFB-A34C-3A4B172EC4DD","624BDF37-5A3E-4D0E-8D3A-FDDB342E2ADB","3C515A33-9FDD-46E8-8AAD-4FB2C4B1E770","099BFA02-FBBC-4587-8CBB-5F49CAA5D474","E3226A1F-2575-449F-B092-9F4503117D86","1861C2D2-22C6-463A-A1AD-6B792779DC78","2F315858-CE51-48E0-AFDA-E62B473B5240","0F127F9E-B25C-4573-96A3-A35AAEC07A8D","ED2A32D4-9CCE-4771-9AB9-2D872BBB51F6","41FD998C-BA63-4180-8C67-782FBCE20DDD","E986F8D9-02EB-4867-A7B8-280F63230E18"];
+const $ = id => document.getElementById(id);
+const stage=$('stage'), viewer=$('viewer'), canvas=$('canvas'), status=$('status'), jump=$('jump');
+let library=null, current=-1, generation=0, renderTask=null, currentPage=null, currentDocument=null, currentLoad=null, resizeTimer=null;
+const clamp=n=>Math.min(ids.length-1,Math.max(0,n));
+const pathFor=i=>'assets/'+ids[i]+'/assets/'+ids[i]+'.pdf';
+const requested=()=>{const m=location.hash.match(/^#slide-(\d+)$/);return clamp(m?Number(m[1])-1:0)};
+for(let i=0;i<ids.length;i++){const o=document.createElement('option');o.value=i;o.textContent='Diapositiva '+(i+1);jump.append(o)}
+function showStatus(message){status.textContent=message;status.hidden=!message;stage.setAttribute('aria-busy',message?'true':'false')}
+function updateControls(){jump.value=String(current);$('count').textContent=(current+1)+' / '+ids.length;$('prev').disabled=current===0;$('next').disabled=current===ids.length-1;$('pdf').href=pathFor(current)+'#page=1';canvas.setAttribute('aria-label','Diapositiva '+(current+1)+' de '+ids.length)}
+function setHash(i){history.replaceState(null,'','#slide-'+(i+1))}
+function stopRender(){if(renderTask){try{renderTask.cancel()}catch{}renderTask=null}}
+async function render(page,token){
+  stopRender();
+  const base=page.getViewport({scale:1});
+  const rect=stage.getBoundingClientRect();
+  const cssScale=Math.min(rect.width/base.width,rect.height/base.height);
+  if(!Number.isFinite(cssScale)||cssScale<=0)return;
+  // Match physical display pixels, with an upper bound for memory on mobile.
+  const scale=Math.min(cssScale*Math.max(1,window.devicePixelRatio||1),4096/base.width,4096/base.height,Math.sqrt(10000000/(base.width*base.height)));
+  const vp=page.getViewport({scale});
+  const temp=document.createElement('canvas');
+  temp.width=Math.max(1,Math.floor(vp.width));temp.height=Math.max(1,Math.floor(vp.height));
+  const ctx=temp.getContext('2d',{alpha:false});
+  const task=page.render({canvasContext:ctx,viewport:vp,background:'#ffffff'});
+  renderTask=task;
+  try{await task.promise}catch(err){if(err.name==='RenderingCancelledException')return;throw err}
+  if(token!==generation||renderTask!==task)return;
+  canvas.width=temp.width;canvas.height=temp.height;
+  canvas.style.width=Math.floor(base.width*cssScale)+'px';canvas.style.height=Math.floor(base.height*cssScale)+'px';
+  canvas.getContext('2d',{alpha:false}).drawImage(temp,0,0);
+  $('quality').textContent=canvas.width+' × '+canvas.height;
+  renderTask=null;showStatus('');
+}
+async function go(i,changeHash=true){
+  i=clamp(i); if(i===current&&currentPage){if(changeHash)setHash(i);return}
+  current=i; const token=++generation;stopRender();currentPage=null;updateControls();if(changeHash)setHash(i);
+  if(currentLoad){try{await currentLoad.destroy()}catch{}}
+  if(token!==generation)return;
+  currentLoad=null;currentDocument=null;
+  showStatus('Cargando diapositiva '+(i+1)+'…');$('quality').textContent='';
+  if(!library){showStatus('No se pudo cargar el visor HD. Abre el PDF o Keynote original.');return}
+  try{
+    const load=library.getDocument({url:pathFor(i),cMapUrl:new URL('assets/player/pdfjs/web/cmaps/',location.href).href,cMapPacked:true,isEvalSupported:false,useSystemFonts:true});
+    currentLoad=load;
+    const doc=await load.promise;if(token!==generation)return;
+    currentDocument=doc;
+    const page=await doc.getPage(1);if(token!==generation)return;currentPage=page;
+    await render(page,token);
+  }catch(err){if(token!==generation||err.name==='RenderingCancelledException')return;console.error(err);showStatus('No se pudo renderizar esta diapositiva. Abre el PDF o Keynote original.')}
+}
+function resize(){clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(currentPage){const token=generation;render(currentPage,token).catch(err=>{if(token===generation){console.error(err);showStatus('Error de renderizado. Abre el PDF o Keynote original.')}})}},120)}
+async function fullscreen(){try{if(document.fullscreenElement){await document.exitFullscreen()}else if(viewer.requestFullscreen){await viewer.requestFullscreen()}else if(viewer.webkitRequestFullscreen){viewer.webkitRequestFullscreen()}else{showStatus('Pantalla completa no disponible en este navegador.')}}catch(err){console.error(err)}}
+$('prev').onclick=()=>go(current-1);$('next').onclick=()=>go(current+1);jump.onchange=()=>go(Number(jump.value));$('full').onclick=fullscreen;
+document.addEventListener('keydown',e=>{if(e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,select,textarea,button,a'))return;if(['ArrowRight','ArrowDown','PageDown',' '].includes(e.key)){e.preventDefault();go(current+1)}else if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key)){e.preventDefault();go(current-1)}else if(e.key==='Home'){e.preventDefault();go(0)}else if(e.key==='End'){e.preventDefault();go(ids.length-1)}else if(e.key.toLowerCase()==='f'){e.preventDefault();fullscreen()}});
+window.addEventListener('hashchange',()=>go(requested(),false));
+window.addEventListener('resize',resize);document.addEventListener('fullscreenchange',resize);document.addEventListener('webkitfullscreenchange',resize);
+if('ResizeObserver' in window)new ResizeObserver(resize).observe(stage);
+let touchX=null;stage.addEventListener('touchstart',e=>{touchX=e.changedTouches[0].clientX},{passive:true});stage.addEventListener('touchend',e=>{if(touchX===null)return;const d=e.changedTouches[0].clientX-touchX;touchX=null;if(Math.abs(d)>55)go(current+(d<0?1:-1))},{passive:true});
+current=requested();updateControls();setHash(current);
+try{
+  // Pinned matching PDF.js library and worker; the slide PDFs remain in this repository.
+  const base='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/';
+  library=await import(base+'pdf.mjs');
+  library.GlobalWorkerOptions.workerSrc=base+'pdf.worker.mjs';
+  const i=current;current=-1;await go(i);
+}catch(err){console.error(err);showStatus('No se pudo cargar PDF.js. Abre el PDF o Keynote original.')}
+</script>
+</body>
+</html>
