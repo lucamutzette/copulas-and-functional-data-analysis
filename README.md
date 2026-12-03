@@ -55,10 +55,12 @@ Los informes HTML incluyen las tablas y figuras de los análisis y contienen sus
 
 La presentación resume los dos casos de estudio, la metodología empleada, los resultados y las conclusiones principales.
 
-- [Presentación en HTML — archivo de inicio](Modelizaci%C3%B3n%20de%20datos%20multidimensionales%20%28escaleta%29/index.html)
+- [Ver presentación HD en línea](https://lucamutzette.github.io/copulas-and-functional-data-analysis/Modelizaci%C3%B3n%20de%20datos%20multidimensionales%20%28escaleta%29/index.html)
+- [Reproductor original de Keynote](https://lucamutzette.github.io/copulas-and-functional-data-analysis/Modelizaci%C3%B3n%20de%20datos%20multidimensionales%20%28escaleta%29/keynote.html)
+- [Archivos fuente de la presentación HTML](Modelizaci%C3%B3n%20de%20datos%20multidimensionales%20%28escaleta%29/)
 - [Presentación en PowerPoint (.pptx)](Modelizaci%C3%B3n%20de%20datos%20multidimensionales%20%28escaleta%29.pptx)
 
-Para consultar la versión HTML, descargar o clonar el repositorio completo y abrir `index.html` dentro de la carpeta `Modelización de datos multidimensionales (escaleta)/` con un navegador. Es necesario conservar la carpeta `assets/` junto al archivo HTML. GitHub muestra el código fuente del HTML, no la presentación interactiva directamente.
+El visor HD utiliza los PDF originales de las 27 diapositivas y PDF.js (versión fijada, cargada desde CDN) para adaptar el renderizado a la resolución de la pantalla. Permite navegar con las flechas, seleccionar una diapositiva, utilizar pantalla completa y abrir el PDF individual. No conserva las animaciones de Keynote; para ellas se mantiene el reproductor original. La versión HD se consulta desde GitHub Pages sin descargar el repositorio.
 
 ## Estructura del repositorio
 
@@ -79,7 +81,8 @@ copulas-and-functional-data-analysis/
 │       ├── caso2_preliminar/
 │       └── caso2/
 ├── Modelización de datos multidimensionales (escaleta)/  # Presentación HTML
-│   ├── index.html
+│   ├── index.html              # Visor HD
+│   ├── keynote.html            # Reproductor original
 │   └── assets/                 # Recursos de la presentación
 ├── Modelización de datos multidimensionales (escaleta).pptx  # Presentación PowerPoint
 ├── renv/                       # Configuración de dependencias
