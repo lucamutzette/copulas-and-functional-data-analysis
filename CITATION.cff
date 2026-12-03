@@ -9,8 +9,8 @@ authors:
     given-names: Marco
   - family-names: Sciarra
     given-names: Michele
-repository-code: "https://github.com/lucamutzette/progetto-multivariata"
-url: "https://github.com/lucamutzette/progetto-multivariata"
+repository-code: "https://github.com/lucamutzette/copulas-and-functional-data-analysis"
+url: "https://github.com/lucamutzette/copulas-and-functional-data-analysis"
 abstract: "Proyecto académico sobre la modelización de dependencias mediante cópulas vine aplicada a Wine Quality y el análisis de datos funcionales aplicado a Seoul Bike Sharing Demand."
 keywords:
   - copulas
