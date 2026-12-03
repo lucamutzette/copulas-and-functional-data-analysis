@@ -54,7 +54,7 @@ Los informes HTML incluyen las tablas y figuras de los análisis y contienen sus
 ## Estructura del repositorio
 
 ```text
-progetto-multivariata/
+copulas-and-functional-data-analysis/
 ├── data/
 │   ├── winequality-red.csv
 │   ├── winequality-red-clean.csv
@@ -93,8 +93,8 @@ Las bibliotecas principales son `copula`, `VineCopula`, `fitdistrplus`, `fGarch`
 ### 1. Obtener el proyecto
 
 ```bash
-git clone https://github.com/lucamutzette/progetto-multivariata.git
-cd progetto-multivariata
+git clone https://github.com/lucamutzette/copulas-and-functional-data-analysis.git
+cd copulas-and-functional-data-analysis
 ```
 
 También se puede descargar el repositorio como ZIP desde GitHub y descomprimirlo. Si el repositorio es privado, se requieren permisos de acceso.
@@ -137,6 +137,6 @@ El análisis de cópulas incluye contrastes bootstrap con 1.000 réplicas y comp
 - **Trabajo original:** © 2026 Luca Mutzette, Marco Sotgiu y Michele Sciarra. Todos los derechos reservados. Véase [LICENSE](LICENSE).
 - **Datos originales y adaptaciones identificadas:** CC BY 4.0. Véanse las atribuciones y las modificaciones en [data/LICENSE.md](data/LICENSE.md).
 - **Componentes de terceros:** conservan sus propias licencias. Véase [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- **Citación académica:** Mutzette, L., Sotgiu, M. y Sciarra, M. (2026). *Modelización de datos multidimensionales* [Proyecto académico]. GitHub. https://github.com/lucamutzette/progetto-multivariata. Los metadatos de citación están disponibles en [CITATION.cff](CITATION.cff).
+- **Citación académica:** Mutzette, L., Sotgiu, M. y Sciarra, M. (2026). *Modelización de datos multidimensionales* [Proyecto académico]. GitHub. https://github.com/lucamutzette/copulas-and-functional-data-analysis. Los metadatos de citación están disponibles en [CITATION.cff](CITATION.cff).
 
 La disponibilidad pública del repositorio no implica una licencia de código abierto para el trabajo original de sus autores.
